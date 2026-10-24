@@ -4,7 +4,6 @@ Structure:
 
 Quack!/               
 ├── quack/                         # Core functionalities
-│   └── duck.py
 ├── assets/                        
 ├── tests/                         # Testing functionalities
 ├── .gitignore
