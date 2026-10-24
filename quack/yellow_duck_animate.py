@@ -1,0 +1,59 @@
+import tkinter as tk
+
+# settings
+FRAME_SIZE = 32
+SCALE = 3
+
+# name: (row in the sprite sheet, number of frames, milliseconds per frame)
+ANIMATIONS = {
+    "idle": (0, 2, 500),
+    "walk": (1, 6, 100),
+    "bounce": (2, 4, 150),
+    "bounce_walk": (3, 6, 100),
+}
+
+
+class YellowDuck:
+    # cut the frames from the sprite sheet and return a list with them
+    def cut_frames(self, sheet, row, count):
+        frames = []
+        for col in range(count):
+            x1 = col * FRAME_SIZE
+            y1 = row * FRAME_SIZE
+            frame = sheet.copy(from_coords=(x1, y1, x1 + FRAME_SIZE, y1 + FRAME_SIZE))
+            frames.append(frame.zoom(SCALE))
+        return frames
+
+    def __init__(self, root):
+        self.root = root  # this is the window passed
+
+        sheet = tk.PhotoImage(file=r"assets\ducky_2_spritesheet.png")
+
+        self.animations = {}
+        self.delays = {}
+        for name, (row, count, delay) in ANIMATIONS.items():
+            self.animations[name] = self.cut_frames(sheet, row, count)
+            self.delays[name] = delay
+
+        self.current = "walk"
+        self.index = 0  # track the current frame index
+        self.label = tk.Label(root, image=self.animations[self.current][0])
+        self.label.pack()
+
+    def start(self):
+        self.animate()
+
+    def set_animation(self, name):
+        self.current = name
+        self.index = 0
+
+    def animate(self):
+        frames = self.animations[self.current]
+        self.index = self.index + 1
+
+        # loop back to the first frame if we reach the end
+        if self.index >= len(frames):
+            self.index = 0
+
+        self.label.config(image=frames[self.index])
+        self.root.after(self.delays[self.current], self.animate)
