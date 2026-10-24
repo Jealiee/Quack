@@ -37,7 +37,7 @@ class YellowDuck:
 
         self.current = "walk"
         self.index = 0  # track the current frame index
-        self.label = tk.Label(root, image=self.animations[self.current][0])
+        self.label = tk.Label(root, image=self.animations[self.current][0], bd=0, bg="#010101") # windows should treat the bg color as transparent
         self.label.pack()
 
     def start(self):

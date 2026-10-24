@@ -1,10 +1,30 @@
 import tkinter as tk
-from yellow_duck_animate import YellowDuck
+import ctypes
+from ctypes import wintypes
+from quack.yellow_duck_animate import YellowDuck
 
 
+# gets work area - taskbar, bottom of that area is where taskbar starts (where the quack sits)
+def get_work_area():
+    rect = wintypes.RECT()
+    ctypes.windll.user32.SystemParametersInfoW(48, 0, ctypes.byref(rect), 0)
+    return rect.left, rect.top, rect.right, rect.bottom
+
+# Run as module from terminal to avoid issues with relative paths
 def main():
     root = tk.Tk()
+    root.overrideredirect(True) # remove title bar and border
+    root.attributes("-topmost", True) # keep the window on top of others
+    root.attributes("-transparentcolor", "#010101") # this color will be treated as transparent, so the duck can appear to float
+    root.config(bg="#010101")
+
     duck = YellowDuck(root)
+
+    left, top, right, bottom = get_work_area()
+    root.update_idletasks() # calculates window size
+    w = root.winfo_reqwidth() # get the width of the duck window
+    h = root.winfo_reqheight() # get the height of the duck window
+    root.geometry(f"{w}x{h}+{left}+{bottom - h}") # places duck on the taskbar (left bottom corner)
 
     duck.set_animation("idle")
     duck.start()
