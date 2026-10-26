@@ -6,8 +6,7 @@ import { DuckCanvas } from "./duck/DuckCanvas";
 import type { DuckState } from "./duck/duckStateMachine";
 import { localStore } from "./data/localStore";
 import { CONSENT_LABELS, hasActiveConsent, setConsent } from "./data/consent";
-import { completeTask, createTask, snoozeTask } from "./data/taskStore";
-import { id, nowIso, type AppState, type ConsentPurpose, type ExtractedMedicationField, type MedicationReview, type MedicationSchedule, type Task } from "./domain/models";
+import { id, nowIso, type ConsentPurpose, type ExtractedMedicationField, type MedicationReview, type MedicationSchedule, type Task } from "./domain/models";
 import { parseLocalHl7, unsupportedDicom, type LocalParseResult } from "./medical/localHl7";
 import { notify, requestNotificationPermission } from "./services/notifications";
 import { initializeSqlite, loadStateFromSqlite, persistStateToSqlite } from "./data/sqlite";
@@ -17,6 +16,7 @@ import { createLockoutPlan, remainingSeconds, exitLockout, type LockoutPlan } fr
 import { proposeMedicationSchedule } from "./domain/medicationSchedule";
 import { dueItems } from "./domain/scheduler";
 import { downloadFhirMedicationRequest } from "./medical/fhirMedication";
+import { Dashboard } from "./dashboard/Dashboard";
 
 type AppProps = { overlay: boolean };
 type Tab = "dashboard" | "medications" | "screen-time" | "privacy";
@@ -25,11 +25,6 @@ function useLocalState() {
   const [state, setState] = useState(localStore.snapshot());
   useEffect(() => localStore.subscribe(setState), []);
   return state;
-}
-
-function formatDate(value: string | null): string {
-  if (!value) return "No date";
-  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
 }
 
 function fieldValue(review: MedicationReview | null, name: ExtractedMedicationField["field"]): string {
@@ -111,61 +106,20 @@ function DesktopApp(props: DesktopAppProps) {
     setTab("dashboard");
     window.setTimeout(() => document.querySelector<HTMLInputElement>('[aria-label="Task title"]')?.focus(), 0);
   }
-  return <main className="app-frame">
+  return <main className="dashboard-root app-frame">
     <aside className="sidebar" aria-label="Quack navigation">
-      <div className="brand"><span className="brand-mark">Q</span><span>Quack</span></div>
+      <div className="brand"><span className="brand-mark" aria-hidden="true">🦆</span><span>Quack</span></div>
       <nav className="side-nav" aria-label="Main navigation">{(["dashboard", "medications", "screen-time", "privacy"] as Tab[]).map((item) => <button aria-label={item} className={tab === item ? "side-nav-button selected" : "side-nav-button"} key={item} onClick={() => setTab(item)} type="button"><span className="nav-icon" aria-hidden="true">{item === "dashboard" ? "▦" : item === "medications" ? "▱" : item === "screen-time" ? "◷" : "♢"}</span><span>{tabLabels[item]}</span>{item === "medications" && state.medicationReviews.some((review) => review.status === "needs_review") && <span className="nav-badge">{state.medicationReviews.filter((review) => review.status === "needs_review").length}</span>}</button>)}</nav>
       <div className="sidebar-footer"><div className="local-mode-card"><strong>Local-only mode</strong><span>Nothing is synced. Manage in Privacy & consent.</span></div><p>Quack is a reminder aid, not a medical device.</p></div>
     </aside>
     <div className="main-content">
-      <header className="app-header"><div className="today-heading"><p className="eyebrow">TODAY</p><h1>Today</h1><p className="today-date">{today}</p><h2 className="dashboard-tagline">A calmer desktop, one quack at a time.</h2></div><div className="header-actions"><label className="search-field"><span aria-hidden="true">⌕</span><input aria-label="Search tasks and reminders" placeholder="Search tasks and reminders" /></label><button className="primary-button new-task-button" onClick={focusNewTask} type="button">+ New task</button></div></header>
-      {tab === "dashboard" && <DashboardTab {...props} tasks={state.tasks} medicationSchedules={state.medicationSchedules} medicationReviews={state.medicationReviews} screenTimeRule={state.screenTimeRule} />}
+      <header className="app-header"><div className="today-heading"><p className="eyebrow">TODAY</p><h1>Today</h1><p className="today-date">{today}</p><p className="dashboard-tagline">A calmer desktop, one quack at a time.</p></div><div className="header-actions"><label className="search-field"><span aria-hidden="true">⌕</span><input aria-label="Search tasks and reminders" placeholder="Search tasks and reminders" /></label><button className="primary-button new-task-button" onClick={focusNewTask} type="button">+ New task</button></div></header>
+      {tab === "dashboard" && <Dashboard {...props} consents={state.consents} medicationReviews={state.medicationReviews} medicationSchedules={state.medicationSchedules} onNavigate={setTab} reminders={state.reminders} screenTimeRule={state.screenTimeRule} syncOutboxCount={state.syncOutbox.length} tasks={state.tasks} />}
       {tab === "medications" && <MedicationsTab reviews={state.medicationReviews} schedules={state.medicationSchedules} />}
       {tab === "screen-time" && <ScreenTimeTab />}
       {tab === "privacy" && <PrivacyTab />}
     </div>
   </main>;
-}
-
-function DashboardTab({ tasks, medicationSchedules, medicationReviews, screenTimeRule, duckState, setDuckState, showOverlay, toggleOverlayInteraction, overlayInteractive, message, setMessage }: DesktopAppProps & { tasks: Task[]; medicationSchedules: MedicationSchedule[]; medicationReviews: MedicationReview[]; screenTimeRule: AppState["screenTimeRule"] }) {
-  const [title, setTitle] = useState("");
-  const [priority, setPriority] = useState<Task["priority"]>("normal");
-  const [dueAt, setDueAt] = useState("");
-  const openTasks = tasks.filter((task) => task.status !== "completed");
-  const medicationTasks = openTasks.filter((task) => task.source === "medication").sort((a, b) => (a.dueAt ?? "").localeCompare(b.dueAt ?? ""));
-  const upcomingTasks = openTasks.filter((task) => task.dueAt).sort((a, b) => (a.dueAt ?? "").localeCompare(b.dueAt ?? "")).slice(0, 4);
-  const reviewCount = medicationReviews.filter((review) => review.status === "needs_review").length;
-  const dueToday = openTasks.filter((task) => task.dueAt && new Date(task.dueAt).toDateString() === new Date().toDateString()).length;
-  const overdue = openTasks.filter((task) => task.dueAt && new Date(task.dueAt).getTime() < Date.now()).length;
-  const nextDose = medicationTasks[0]?.dueAt ? new Date(medicationTasks[0].dueAt) : null;
-  function addTask(event: React.FormEvent) { event.preventDefault(); if (!title.trim()) return; createTask({ title, priority, dueAt: dueAt ? new Date(dueAt).toISOString() : null }); setTitle(""); setDueAt(""); setMessage("Task saved locally."); }
-  return <div className="dashboard-page">
-    <section className="stats-grid" aria-label="Today at a glance"><StatCard label="Due today" value={String(dueToday)} note={overdue > 0 ? `${overdue} overdue` : "Nothing overdue"} tone={overdue > 0 ? "danger" : "success"} /><StatCard label="Next dose" value={nextDose ? nextDose.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—"} note={nextDose ? "Medication reminder" : "No dose scheduled"} /><StatCard label="Screen time today" value="—" note={`Break after ${screenTimeRule.screenMinutesBeforeBreak} min`} /><StatCard label="Sync" value="Off" note="Local data only" /></section>
-    <div className="dashboard-grid">
-      <div className="dashboard-column">
-        <section className="surface-card important-card" aria-labelledby="task-heading"><div className="card-heading"><h2 id="task-heading">Important tasks</h2><button className="text-button" onClick={() => document.querySelector<HTMLInputElement>('[aria-label="Task title"]')?.focus()} type="button">View all</button></div><form className="task-form dashboard-task-form" onSubmit={addTask}><input aria-label="Task title" onChange={(event) => setTitle(event.target.value)} placeholder="Add an important task" value={title} /><select aria-label="Task priority" onChange={(event) => setPriority(event.target.value as Task["priority"])} value={priority}><option value="low">Low</option><option value="normal">Medium</option><option value="high">High</option></select><input aria-label="Task deadline" onChange={(event) => setDueAt(event.target.value)} type="datetime-local" value={dueAt} /><button className="primary-button" type="submit">Add task</button></form><div className="task-list">{openTasks.length === 0 && <p className="empty-state">No important tasks yet. Add one above.</p>}{openTasks.slice(0, 6).map((task) => <TaskRow key={task.id} task={task} />)}</div></section>
-        <section className="surface-card medication-card" aria-labelledby="schedule-heading"><div className="card-heading"><h2 id="schedule-heading">Medication schedule</h2><button aria-label="open medication list" className="text-button" onClick={() => setMessage("Open Medications to review imported documents.")} type="button">Open medications</button></div>{reviewCount > 0 && <div className="review-alert"><strong>{reviewCount} document{reviewCount === 1 ? "" : "s"} needs review.</strong><span>No reminders are created until you confirm.</span><button className="dark-button" onClick={() => setMessage("Open Medications to review the document.")} type="button">Review</button></div>}{medicationTasks.length === 0 ? <p className="empty-state">No medication reminders have been confirmed.</p> : <div className="dose-list">{medicationTasks.slice(0, 4).map((task) => <DoseRow key={task.id} task={task} />)}</div>}</section>
-      </div>
-      <div className="dashboard-column">
-        <section className="focus-card"><div className="focus-card-top"><div className="focus-duck-mark" aria-label="Animated duck preview"><DuckCanvas state={duckState} onDuckClick={() => setMessage("The duck says hello.")} /></div><div><h2>Focus break</h2><p>Break after {screenTimeRule.screenMinutesBeforeBreak} min · {screenTimeRule.breakMinutes} min long</p></div></div><div className="action-row"><button className="dark-button" onClick={() => setMessage("Open Screen time to start an agreed break.")} type="button">Start agreed break</button><button className="outline-button" onClick={() => setMessage("Break snoozed for 5 minutes.")} type="button">Snooze 5 min</button></div><p className="focus-note">Breaks always end on time and can be exited with the emergency override. Medication reminders still appear.</p></section>
-        <section className="surface-card upcoming-card"><div className="card-heading"><h2>Upcoming reminders</h2><button className="text-button" onClick={() => setMessage("All reminders are shown in your task list.")} type="button">View all</button></div>{upcomingTasks.length === 0 ? <p className="empty-state">No upcoming reminders.</p> : <div className="upcoming-list">{upcomingTasks.map((task) => <div className="upcoming-row" key={task.id}><span>{task.source === "medication" ? "Medication reminder" : task.title}</span><time>{task.dueAt ? new Date(task.dueAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—"}</time></div>)}</div>}</section>
-        <section className="surface-card privacy-status-card"><div className="card-heading"><h2>Privacy status</h2><button className="text-button" onClick={() => setMessage("Manage consent from Privacy & consent.")} type="button">Manage consent</button></div><div className="privacy-status-list"><div><span>Task sync</span><strong>Off</strong></div><div><span>Medication sync</span><strong>Off</strong></div><div><span>Source documents kept</span><strong>{hasActiveConsent("local_document_retention") ? "Yes" : "No"}</strong></div></div></section>
-        <section className="surface-card companion-card" aria-labelledby="duck-controls"><div className="card-heading"><h2 id="duck-controls">Duck companion</h2><span className="status-pill">Local only</span></div><div className="state-grid" role="group" aria-label="Duck animation state">{(["idle", "walk", "nudge", "sleep", "alert", "lockout_guard", "bounce", "bounce_walk"] as DuckState[]).map((state) => <button className={state === duckState ? "state-button selected" : "state-button"} key={state} onClick={() => setDuckState(state)} type="button">{state.replaceAll("_", " ")}</button>)}</div><div className="action-row"><button className="primary-button" onClick={showOverlay} type="button">Show floating duck</button><button className="secondary-button" onClick={toggleOverlayInteraction} type="button">{overlayInteractive ? "Make duck click-through" : "Enable duck interaction"}</button></div><p className="message" role="status">{message}</p></section>
-      </div>
-    </div>
-  </div>;
-}
-
-function StatCard({ label, value, note, tone }: { label: string; value: string; note: string; tone?: "danger" | "success" }) {
-  return <article className="stat-card"><span>{label}</span><strong>{value}</strong><small className={tone ?? ""}>{note}</small></article>;
-}
-
-function DoseRow({ task }: { task: Task }) {
-  return <div className="dose-row"><time>{task.dueAt ? new Date(task.dueAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—"}</time><div><strong>{task.title}</strong><span>{task.notes.split(";")[0]}</span></div><button className="outline-button" onClick={() => completeTask(task.id)} type="button">Mark taken</button></div>;
-}
-
-function TaskRow({ task }: { task: Task }) {
-  return <article className="task-row"><div className={`priority-dot ${task.priority}`} aria-label={`${task.priority} priority`} /><div className="task-copy"><strong>{task.title}</strong><span>{task.dueAt ? formatDate(task.dueAt) : "No deadline"}{task.source === "medication" ? " · medication reminder" : ""}</span></div><button className="small-button" onClick={() => completeTask(task.id)} type="button">Complete</button><button className="small-button" onClick={() => snoozeTask(task.id, new Date(Date.now() + 60 * 60 * 1000).toISOString())} type="button">Snooze 1h</button></article>;
 }
 
 function MedicationsTab({ reviews, schedules }: { reviews: MedicationReview[]; schedules: MedicationSchedule[] }) {
