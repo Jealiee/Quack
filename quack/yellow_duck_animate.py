@@ -1,5 +1,5 @@
 import tkinter as tk
-
+from quack.main_window import MainWindow
 # settings
 FRAME_SIZE = 32
 SCALE = 3
@@ -39,6 +39,8 @@ class YellowDuck:
         self.index = 0  # track the current frame index
         self.label = tk.Label(root, image=self.animations[self.current][0], bd=0, bg="#010101") # windows should treat the bg color as transparent
         self.label.pack()
+        self.main_window = None
+        self.label.bind("<Button-1>", self.on_duck_click)
 
     def start(self):
         self.animate()
@@ -57,3 +59,10 @@ class YellowDuck:
 
         self.label.config(image=frames[self.index])
         self.root.after(self.delays[self.current], self.animate)
+
+    def on_duck_click(self, event):
+        # If the window is already open, just bring it forward, prevents opening a million instances at once
+        if self.main_window is not None and self.main_window.winfo_exists():
+            self.main_window.lift()
+            return
+        self.main_window = MainWindow(self.root)
