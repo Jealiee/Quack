@@ -3,3 +3,14 @@ __pycache__/
 *.pyc
 .idea/
 .vscode/
+node_modules/
+dist/
+target/
+build/
+*.spec
+test-results/
+playwright-report/
+parser/sidecar/
+.env
+.env.*
+!.env.example

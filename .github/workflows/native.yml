@@ -1,0 +1,66 @@
+name: Native builds
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  tauri:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            artifact: quack-linux
+          - os: windows-2022
+            artifact: quack-windows
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Linux Tauri dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev libappindicator3-dev librsvg2-dev patchelf
+      - run: npm ci
+      - name: Build local parser sidecar
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+          python -m PyInstaller --clean --noconfirm --onefile --name quack-parser --distpath parser/sidecar --workpath build/parser --specpath build parser/service.py
+      - name: Smoke test parser sidecar
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import pathlib
+          import subprocess
+
+          executable = pathlib.Path("parser/sidecar/quack-parser.exe" if os.name == "nt" else "parser/sidecar/quack-parser")
+          fixture = pathlib.Path("tests/fixtures/hl7/medication_order.hl7").read_text()
+          payload = json.dumps({"content": fixture, "format": "hl7", "sourceName": "ci-sidecar"})
+          result = subprocess.run([str(executable)], input=payload, text=True, capture_output=True, check=True)
+          response = json.loads(result.stdout)
+          fields = {field["field"]: field for field in response["fields"]}
+          assert fields["drug"]["normalizedValue"] == "AMOXICILLIN"
+          assert fields["dose"]["normalizedValue"] == "500 mg"
+          PY
+      - run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+      - run: npm run tauri -- build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            src-tauri/target/release/bundle/**
+            src-tauri/target/release/*.exe
+          if-no-files-found: error
