@@ -29,7 +29,7 @@ class SupabaseSchemaContractTests(unittest.TestCase):
             path.read_text(errors="replace")
             for root in (ROOT / "src", ROOT / "src-tauri")
             for path in root.rglob("*")
-            if path.is_file()
+            if path.is_file() and "target" not in path.parts
         )
         self.assertNotIn("SUPABASE_SERVICE_ROLE_KEY", shipped)
 

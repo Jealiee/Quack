@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { DuckCanvas } from "./duck/DuckCanvas";
+import { DuckRadialMenu, type DuckMenuAction } from "./duck/DuckRadialMenu";
 import type { DuckState } from "./duck/duckStateMachine";
 import { localStore } from "./data/localStore";
 import { CONSENT_LABELS, hasActiveConsent, setConsent } from "./data/consent";
@@ -17,6 +18,7 @@ import { proposeMedicationSchedule } from "./domain/medicationSchedule";
 import { dueItems } from "./domain/scheduler";
 import { downloadFhirMedicationRequest } from "./medical/fhirMedication";
 import { Dashboard } from "./dashboard/Dashboard";
+import { TaskComposer } from "./dashboard/TaskComposer";
 
 type AppProps = { overlay: boolean };
 type Tab = "dashboard" | "medications" | "screen-time" | "privacy";
@@ -34,6 +36,7 @@ function fieldValue(review: MedicationReview | null, name: ExtractedMedicationFi
 export function App({ overlay }: AppProps) {
   const [duckState, setDuckState] = useState<DuckState>("idle");
   const [overlayInteractive, setOverlayInteractive] = useState(false);
+  const [overlayVisible, setOverlayVisible] = useState(false);
   const [message, setMessage] = useState("Your local-first companion is ready.");
 
   useEffect(() => {
@@ -49,12 +52,20 @@ export function App({ overlay }: AppProps) {
 
   if (overlay) {
     const startDragging = () => { try { void getCurrentWindow().startDragging(); } catch { /* browser preview has no native window */ } };
-    return <main className="overlay-root" aria-label="Quack companion"><DuckCanvas state={duckState} onDuckClick={() => setMessage("Quack!")} onDuckPointerDown={startDragging} />{message !== "Your local-first companion is ready." && <div className="speech-bubble" role="status">{message}</div>}</main>;
+    const menuChanged = (open: boolean) => { if ("__TAURI_INTERNALS__" in window) void invoke("set_overlay_menu_open", { open }).catch(() => undefined); };
+    const chooseAction = (action: DuckMenuAction) => { void invoke("route_duck_action", { action }).catch(() => emit("duck-menu-action", action)); setMessage(action === "create-task" ? "Opening a new task…" : action === "import-medical-document" ? "Opening medical documents…" : "Starting your break…"); };
+    const savePosition = () => { void invoke("save_current_overlay_position").catch(() => undefined); };
+    return <main className="overlay-root" aria-label="Quack companion"><DuckRadialMenu onAction={chooseAction} onMenuChange={menuChanged} onDuckPointerDown={startDragging} onDuckPointerUp={savePosition} state={duckState} />{message !== "Your local-first companion is ready." && <div className="speech-bubble" role="status">{message}</div>}</main>;
   }
 
   async function showOverlay() {
-    try { await invoke("show_overlay"); await emit("duck-state-changed", duckState); setOverlayInteractive(true); setMessage("The duck is floating above your desktop."); }
+    try { await invoke("show_overlay"); await emit("duck-state-changed", duckState); setOverlayInteractive(true); setOverlayVisible(true); setMessage("The duck is floating above your desktop."); }
     catch { setMessage("Run this screen through the Tauri desktop shell to show the overlay."); }
+  }
+
+  async function hideOverlay() {
+    try { await invoke("hide_overlay"); setOverlayVisible(false); setMessage("The duck is hidden. You can restore it from here or the tray."); }
+    catch { setMessage("Overlay controls are available in the desktop build."); }
   }
 
   function updateDuckState(next: DuckState) {
@@ -68,13 +79,15 @@ export function App({ overlay }: AppProps) {
     catch { setMessage("Overlay interaction is available in the desktop build."); }
   }
 
-  return <DesktopApp duckState={duckState} setDuckState={updateDuckState} showOverlay={showOverlay} toggleOverlayInteraction={toggleOverlayInteraction} overlayInteractive={overlayInteractive} message={message} setMessage={setMessage} />;
+  return <DesktopApp duckState={duckState} setDuckState={updateDuckState} showOverlay={showOverlay} hideOverlay={hideOverlay} overlayVisible={overlayVisible} toggleOverlayInteraction={toggleOverlayInteraction} overlayInteractive={overlayInteractive} message={message} setMessage={setMessage} />;
 }
 
 type DesktopAppProps = {
   duckState: DuckState;
   setDuckState: (state: DuckState) => void;
   showOverlay: () => Promise<void>;
+  hideOverlay: () => Promise<void>;
+  overlayVisible: boolean;
   toggleOverlayInteraction: () => Promise<void>;
   overlayInteractive: boolean;
   message: string;
@@ -83,6 +96,8 @@ type DesktopAppProps = {
 
 function DesktopApp(props: DesktopAppProps) {
   const [tab, setTab] = useState<Tab>("dashboard");
+  const [breakRequest, setBreakRequest] = useState(0);
+  const [taskComposerOpen, setTaskComposerOpen] = useState(false);
   const state = useLocalState();
   useEffect(() => { void (async () => { await initializeSqlite(); const persisted = await loadStateFromSqlite(); if (persisted) localStore.replace(persisted); else await persistStateToSqlite(state); localStore.update((current) => current.lockoutSessions.filter((session) => !session.exitedAt).forEach((session) => { session.exitedAt = nowIso(); session.exitReason = "cancelled"; })); await flushSyncOutbox(); })(); }, []);
   const notifiedReminderKeys = useRef(new Set<string>());
@@ -104,8 +119,25 @@ function DesktopApp(props: DesktopAppProps) {
   const today = new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long" }).format(new Date());
   function focusNewTask() {
     setTab("dashboard");
-    window.setTimeout(() => document.querySelector<HTMLInputElement>('[aria-label="Task title"]')?.focus(), 0);
+    setTaskComposerOpen(true);
   }
+  useEffect(() => {
+    if (!("__TAURI_INTERNALS__" in window)) return;
+    let unlisten: (() => void) | undefined;
+    void listen<DuckMenuAction>("duck-menu-action", (event) => {
+      if (event.payload === "create-task") focusNewTask();
+      if (event.payload === "import-medical-document") {
+        setTab("medications");
+        window.setTimeout(() => document.querySelector<HTMLInputElement>('[aria-label="Medical document upload"]')?.focus(), 0);
+      }
+      if (event.payload === "start-break") {
+        setTab("screen-time");
+        setBreakRequest((value) => value + 1);
+      }
+    }).then((cleanup) => { unlisten = cleanup; });
+    return () => unlisten?.();
+  }, []);
+  useEffect(() => { if (!("__TAURI_INTERNALS__" in window)) return; void invoke("dashboard_ready").catch(() => undefined); }, []);
   return <main className="dashboard-root app-frame">
     <aside className="sidebar" aria-label="Quack navigation">
       <div className="brand"><span className="brand-mark" aria-hidden="true">🦆</span><span>Quack</span></div>
@@ -116,9 +148,10 @@ function DesktopApp(props: DesktopAppProps) {
       <header className="app-header"><div className="today-heading"><p className="eyebrow">TODAY</p><h1>Today</h1><p className="today-date">{today}</p><p className="dashboard-tagline">A calmer desktop, one quack at a time.</p></div><div className="header-actions"><label className="search-field"><span aria-hidden="true">⌕</span><input aria-label="Search tasks and reminders" placeholder="Search tasks and reminders" /></label><button className="primary-button new-task-button" onClick={focusNewTask} type="button">+ New task</button></div></header>
       {tab === "dashboard" && <Dashboard {...props} consents={state.consents} medicationReviews={state.medicationReviews} medicationSchedules={state.medicationSchedules} onNavigate={setTab} reminders={state.reminders} screenTimeRule={state.screenTimeRule} syncOutboxCount={state.syncOutbox.length} tasks={state.tasks} />}
       {tab === "medications" && <MedicationsTab reviews={state.medicationReviews} schedules={state.medicationSchedules} />}
-      {tab === "screen-time" && <ScreenTimeTab />}
+      {tab === "screen-time" && <ScreenTimeTab startRequest={breakRequest} />}
       {tab === "privacy" && <PrivacyTab />}
     </div>
+    {taskComposerOpen && <TaskComposer onClose={() => setTaskComposerOpen(false)} onSaved={() => { props.setDuckState("bounce"); props.setMessage("Task saved locally. Nice work getting it out of your head."); }} />}
   </main>;
 }
 
@@ -132,7 +165,13 @@ function MedicationsTab({ reviews, schedules }: { reviews: MedicationReview[]; s
       setNotice("Enable ‘Process documents locally’ in Privacy before importing a document.");
       return;
     }
-    setBusy(true); setNotice(""); const format = file.name.toLowerCase().endsWith(".dcm") ? "dicom" : "hl7";
+    const extension = file.name.toLowerCase().split(".").pop() ?? "";
+    const formats: Record<string, "hl7" | "dicom" | "json" | "doc" | "docx" | "pdf"> = { hl7: "hl7", hl7v2: "hl7", txt: "hl7", dcm: "dicom", json: "json", doc: "doc", docx: "docx", pdf: "pdf" };
+    const format = formats[extension];
+    if (!format) { setNotice("Unsupported file type. Choose JSON, DOC, DOCX, PDF, HL7, or DICOM."); return; }
+    if (file.size === 0) { setNotice("The selected document is empty."); return; }
+    if (file.size > 25 * 1024 * 1024) { setNotice("The selected document exceeds the 25 MiB local-processing limit."); return; }
+    setBusy(true); setNotice("");
     // File names can contain patient identifiers. Keep the original name in memory only.
     const sourceName = `${format.toUpperCase()} import ${new Date().toISOString()}`;
     try {
@@ -149,7 +188,8 @@ function MedicationsTab({ reviews, schedules }: { reviews: MedicationReview[]; s
         const content = btoa(binary);
         try { result = await invoke<LocalParseResult>("parse_medical_document", { content, format, sourceName, encoded: true }); }
         catch { result = unsupportedDicom(sourceName); }
-      } else result = unsupportedDicom(sourceName);
+      } else if (format === "dicom") result = unsupportedDicom(sourceName);
+      else throw new Error("JSON, DOC, DOCX, and PDF processing is available in the native desktop application only.");
       const review: MedicationReview = { id: id("review"), sourceFormat: result.sourceFormat, sourceName: result.sourceName, fields: result.fields, warnings: result.warnings, status: result.status === "failed" ? "failed" : "needs_review", createdAt: nowIso(), confirmedAt: null };
       localStore.update((state) => state.medicationReviews.unshift(review)); setSelected(review); setDisclaimerAccepted(false); setNotice("Review the extracted values and source locations before scheduling anything.");
     } catch (error) { setNotice(`The document could not be processed safely: ${String(error)}`); }
@@ -177,13 +217,18 @@ function MedicationsTab({ reviews, schedules }: { reviews: MedicationReview[]; s
     });
     setSelected(null); setNotice(`Schedule created locally after explicit confirmation. ${proposal.occurrences.length} reminder${proposal.occurrences.length === 1 ? "" : "s"} proposed. ${proposal.warnings.join(" ")}`);
   }
-  return <section className="control-card"><div className="section-heading"><div><p className="eyebrow">MEDICAL DOCUMENTS</p><h2>Review before scheduling</h2></div><span className="status-pill">Never auto-scheduled</span></div><p className="lede compact">Files are parsed locally. Missing or ambiguous values stay empty. DICOM often contains no medication order.</p><label className="file-picker"><span>{busy ? "Processing locally…" : "Choose an HL7 or DICOM file"}</span><input accept=".hl7,.hl7v2,.txt,.dcm,application/dicom,text/plain" disabled={busy} onChange={(event) => { const file = event.target.files?.[0]; if (file) void importDocument(file); event.currentTarget.value = ""; }} type="file" /></label>{notice && <p className="message" role="status">{notice}</p>}{reviews.length > 0 && <div className="review-history"><h3>Recent reviews</h3>{reviews.slice(0, 5).map((review) => { const schedule = schedules.find((item) => item.reviewId === review.id); return <div className="review-item-row" key={review.id}><button className="review-item" onClick={() => { setSelected(review); setDisclaimerAccepted(false); }} type="button"><span>{review.sourceName}</span><small>{review.status.replace("_", " ")}</small></button>{review.status === "confirmed" && schedule && <button className="small-button" onClick={() => downloadFhirMedicationRequest(review, schedule)} type="button">Export FHIR</button>}</div>; })}</div>}{selected && <div className="review-panel"><h3>{selected.sourceName}</h3><p className="warning-box">{selected.warnings.join(" ")}</p><div className="field-grid">{selected.fields.map((field) => <label key={field.field}><span>{field.field} <small>{field.source} · {field.confidence}</small></span><input onChange={(event) => updateSelectedField(field.field, event.target.value)} placeholder="could not determine" value={field.normalizedValue ?? ""} /></label>)}</div><p className="disclaimer">Reminder only. Confirm the original instructions with a qualified clinician. This app does not prescribe or verify medication safety.</p><label className="check-row"><input checked={disclaimerAccepted} onChange={(event) => setDisclaimerAccepted(event.target.checked)} type="checkbox" />I reviewed and edited these values and want to create a reminder.</label><div className="action-row"><button className="primary-button" disabled={!disclaimerAccepted || selected.status === "failed"} onClick={confirmSchedule} type="button">Confirm and schedule locally</button><button className="secondary-button" onClick={() => setSelected(null)} type="button">Close review</button></div></div>}</section>;
+  return <section className="control-card"><div className="section-heading"><div><p className="eyebrow">MEDICAL DOCUMENTS</p><h2>Review before scheduling</h2></div><span className="status-pill">Never auto-scheduled</span></div><p className="lede compact">Files are processed locally. Missing or ambiguous values stay empty and every import requires review.</p><label className="file-picker"><span>{busy ? "Processing locally…" : "Choose a JSON, DOC, DOCX, PDF, HL7, or DICOM file"}</span><input aria-label="Medical document upload" accept=".json,.doc,.docx,.pdf,.hl7,.hl7v2,.txt,.dcm,application/json,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/dicom,text/plain" disabled={busy} onChange={(event) => { const file = event.target.files?.[0]; if (file) void importDocument(file); event.currentTarget.value = ""; }} type="file" /></label>{notice && <p className="message" role="status">{notice}</p>}{reviews.length > 0 && <div className="review-history"><h3>Recent reviews</h3>{reviews.slice(0, 5).map((review) => { const schedule = schedules.find((item) => item.reviewId === review.id); return <div className="review-item-row" key={review.id}><button className="review-item" onClick={() => { setSelected(review); setDisclaimerAccepted(false); }} type="button"><span>{review.sourceName}</span><small>{review.status.replace("_", " ")}</small></button>{review.status === "confirmed" && schedule && <button className="small-button" onClick={() => downloadFhirMedicationRequest(review, schedule)} type="button">Export FHIR</button>}</div>; })}</div>}{selected && <div className="review-panel"><h3>{selected.sourceName}</h3><p className="warning-box">{selected.warnings.join(" ")}</p><div className="field-grid">{selected.fields.map((field) => <label key={field.field}><span>{field.field} <small>{field.source} · {field.confidence}</small></span><input onChange={(event) => updateSelectedField(field.field, event.target.value)} placeholder="could not determine" value={field.normalizedValue ?? ""} /></label>)}</div><p className="disclaimer">Reminder only. Confirm the original instructions with a qualified clinician. This app does not prescribe or verify medication safety.</p><label className="check-row"><input checked={disclaimerAccepted} onChange={(event) => setDisclaimerAccepted(event.target.checked)} type="checkbox" />I reviewed and edited these values and want to create a reminder.</label><div className="action-row"><button className="primary-button" disabled={!disclaimerAccepted || selected.status === "failed"} onClick={confirmSchedule} type="button">Confirm and schedule locally</button><button className="secondary-button" onClick={() => setSelected(null)} type="button">Close review</button></div></div>}</section>;
 }
 
-function ScreenTimeTab() {
+function ScreenTimeTab({ startRequest }: { startRequest: number }) {
   const state = useLocalState();
   const [tracking, setTracking] = useState(false); const [elapsed, setElapsed] = useState(0); const [lockout, setLockout] = useState<{ id: string; plan: LockoutPlan } | null>(null); const [agreementOpen, setAgreementOpen] = useState(false); const [notice, setNotice] = useState("Screen-time uses a platform-specific activity estimate while Quack is running.");
   useEffect(() => { if ("__TAURI_INTERNALS__" in window) void invoke<string>("screen_time_scope").then((scope) => setNotice(`${scope}. It is an activity estimate, not a forensic usage meter.`)).catch(() => undefined); }, []);
+  useEffect(() => {
+    if (!startRequest || lockout) return;
+    if (state.screenTimeRule.requireAgreement) setAgreementOpen(true);
+    else agreeToBreak();
+  }, [startRequest]);
   useEffect(() => { if (!tracking || lockout) return; const timer = window.setInterval(() => { if ("__TAURI_INTERNALS__" in window) void invoke<number>("active_screen_seconds").then(setElapsed).catch(() => setElapsed((value) => value + 1)); else setElapsed((value) => value + 1); }, 1000); return () => window.clearInterval(timer); }, [tracking, lockout]);
   useEffect(() => { if (tracking && !lockout && elapsed >= state.screenTimeRule.screenMinutesBeforeBreak * 60) { if (state.screenTimeRule.requireAgreement) setAgreementOpen(true); else agreeToBreak(); } }, [elapsed, lockout, state.screenTimeRule.requireAgreement, state.screenTimeRule.screenMinutesBeforeBreak, tracking]);
   useEffect(() => { if (!lockout) return; const timer = window.setInterval(() => { if (remainingSeconds(lockout.plan, Date.now()) <= 0) { const exit = exitLockout(lockout.plan, "completed", Date.now()); localStore.update((current) => { const session = current.lockoutSessions.find((item) => item.id === lockout.id); if (session) { session.exitedAt = new Date(exit.exitedAt).toISOString(); session.exitReason = exit.reason; } }); setLockout(null); setElapsed(0); setTracking(false); setNotice("Break complete. You are back in control."); } }, 250); return () => window.clearInterval(timer); }, [lockout]);

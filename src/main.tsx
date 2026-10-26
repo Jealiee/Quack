@@ -16,8 +16,11 @@ function isOverlayWindow(): boolean {
   }
 }
 
+const overlayWindow = isOverlayWindow();
+if (overlayWindow) document.documentElement.classList.add("overlay-document");
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App overlay={isOverlayWindow()} />
+    <App overlay={overlayWindow} />
   </StrictMode>
 );

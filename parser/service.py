@@ -5,11 +5,14 @@ import base64
 import os
 import re
 import sys
+import subprocess
+import tempfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Iterable
 
 MAX_INPUT_BYTES = 25 * 1024 * 1024
+SUPPORTED_DOCUMENT_FORMATS = {"hl7", "hl7v2", "dicom", "json", "doc", "docx", "pdf"}
 
 
 @dataclass
@@ -65,6 +68,117 @@ def medication_fields() -> list[Field]:
         field_value("start", None, "not found"),
         field_value("end", None, "not found"),
     ]
+
+
+def blank_result(source_format: str, source_name: str, warning: str, status: str = "failed") -> dict[str, Any]:
+    return {
+        "sourceFormat": source_format,
+        "sourceName": source_name,
+        "fields": [asdict(field) for field in medication_fields()],
+        "warnings": [warning],
+        "status": status,
+    }
+
+
+def extract_json_values(value: Any, path: str, fields: list[Field]) -> None:
+    """Map only explicit, common medication keys; never infer from arbitrary text."""
+    aliases = {
+        "drug": {"drug", "medication", "medicationname", "name"},
+        "dose": {"dose", "dosage", "strength", "concentration"},
+        "route": {"route", "administrationroute"},
+        "frequency": {"frequency", "schedule", "timing"},
+        "duration": {"duration", "courseduration"},
+        "start": {"start", "startdate"},
+        "end": {"end", "enddate", "stopdate"},
+    }
+    if isinstance(value, dict):
+        for key, child in value.items():
+            normalized_key = re.sub(r"[^a-z0-9]", "", str(key).lower())
+            child_path = f"{path}.{key}" if path else str(key)
+            if isinstance(child, (str, int, float)):
+                for field, names in aliases.items():
+                    if normalized_key in names:
+                        replace_field(fields, field, str(child), f"JSON {child_path}", "medium")
+                        break
+            extract_json_values(child, child_path, fields)
+    elif isinstance(value, list):
+        for index, child in enumerate(value):
+            extract_json_values(child, f"{path}[{index}]", fields)
+
+
+def parse_json_document(content: str, source_name: str) -> dict[str, Any]:
+    try:
+        value = json.loads(content)
+    except json.JSONDecodeError as error:
+        return blank_result("json", source_name, f"Invalid JSON: {error.msg}.")
+    fields = medication_fields()
+    extract_json_values(value, "$", fields)
+    warnings = ["JSON values were mapped only from explicit medication field names. Review every value before scheduling."]
+    if not any(field.normalizedValue for field in fields):
+        warnings.insert(0, "No recognized medication fields were found in this JSON document.")
+    return {"sourceFormat": "json", "sourceName": source_name, "fields": [asdict(field) for field in fields], "warnings": warnings, "status": "needs_review"}
+
+
+def parse_labeled_text(text: str, source_name: str, source_format: str, source: str) -> dict[str, Any]:
+    if not text.strip():
+        return blank_result(source_format, source_name, "The document contains no searchable text.")
+    fields = medication_fields()
+    extract_explicit_labels(text, source, fields)
+    warnings = ["Only explicitly labelled medication values were extracted. Review the source document before scheduling."]
+    if not any(field.normalizedValue for field in fields):
+        warnings.insert(0, "No explicitly labelled medication information was found.")
+    return {"sourceFormat": source_format, "sourceName": source_name, "fields": [asdict(field) for field in fields], "warnings": warnings, "status": "needs_review"}
+
+
+def parse_docx(content: bytes, source_name: str) -> dict[str, Any]:
+    try:
+        import io
+        from docx import Document  # type: ignore
+        document = Document(io.BytesIO(content))
+        pieces = [paragraph.text for paragraph in document.paragraphs if paragraph.text.strip()]
+        for table_index, table in enumerate(document.tables, start=1):
+            for row_index, row in enumerate(table.rows, start=1):
+                pieces.append("; ".join(cell.text.strip() for cell in row.cells if cell.text.strip()))
+        return parse_labeled_text("\n".join(pieces), source_name, "docx", "DOCX text/table")
+    except Exception as error:
+        return blank_result("docx", source_name, f"DOCX could not be read safely: {error}")
+
+
+def parse_pdf(content: bytes, source_name: str) -> dict[str, Any]:
+    try:
+        import io
+        from pypdf import PdfReader  # type: ignore
+        reader = PdfReader(io.BytesIO(content))
+        if reader.is_encrypted:
+            return blank_result("pdf", source_name, "The PDF is password-protected and cannot be processed.")
+        text = "\n".join(page.extract_text() or "" for page in reader.pages)
+        result = parse_labeled_text(text, source_name, "pdf", "PDF text")
+        if not text.strip():
+            result["warnings"].insert(0, "This appears to be scanned or image-only. Local OCR is not available; use a searchable PDF.")
+        return result
+    except Exception as error:
+        return blank_result("pdf", source_name, f"PDF could not be read safely: {error}")
+
+
+def parse_doc(content: bytes, source_name: str) -> dict[str, Any]:
+    """Legacy DOC requires a dedicated local extractor; do not treat it as DOCX."""
+    try:
+        with tempfile.NamedTemporaryFile(suffix=".doc", delete=False) as source:
+            source.write(content)
+            source_path = source.name
+        try:
+            completed = subprocess.run(["antiword", source_path], capture_output=True, text=True, timeout=20, check=False)
+        finally:
+            os.unlink(source_path)
+        if completed.returncode != 0:
+            return blank_result("doc", source_name, "This legacy DOC file could not be read by the local document extractor.")
+        return parse_labeled_text(completed.stdout, source_name, "doc", "DOC text")
+    except FileNotFoundError:
+        return blank_result("doc", source_name, "Legacy DOC support is unavailable because the local antiword extractor is not installed.")
+    except subprocess.TimeoutExpired:
+        return blank_result("doc", source_name, "Legacy DOC processing exceeded the safety time limit.")
+    except Exception as error:
+        return blank_result("doc", source_name, f"DOC could not be read safely: {error}")
 
 
 def replace_field(fields: list[Field], name: str, value: str | None, source: str, confidence: str = "high") -> None:
@@ -242,11 +356,21 @@ def parse_document(content: str | bytes, document_format: str, source_name: str 
     size = len(content.encode("utf-8")) if isinstance(content, str) else len(content)
     if size > MAX_INPUT_BYTES:
         raise ValueError(f"Input exceeds the {MAX_INPUT_BYTES // (1024 * 1024)} MiB safety limit.")
-    if document_format.lower() in {"hl7", "hl7v2"}:
+    normalized_format = document_format.lower()
+    if normalized_format not in SUPPORTED_DOCUMENT_FORMATS:
+        raise ValueError("Unsupported document format.")
+    if normalized_format in {"hl7", "hl7v2"}:
         return parse_hl7(content.decode(errors="replace") if isinstance(content, bytes) else content, source_name)
-    if document_format.lower() == "dicom":
+    if normalized_format == "dicom":
         return parse_dicom(content.encode() if isinstance(content, str) else content, source_name)
-    raise ValueError("Unsupported document format. Use hl7 or dicom.")
+    if normalized_format == "json":
+        return parse_json_document(content.decode(errors="replace") if isinstance(content, bytes) else content, source_name)
+    binary = content.encode() if isinstance(content, str) else content
+    if normalized_format == "docx":
+        return parse_docx(binary, source_name)
+    if normalized_format == "doc":
+        return parse_doc(binary, source_name)
+    return parse_pdf(binary, source_name)
 
 
 def main() -> int:

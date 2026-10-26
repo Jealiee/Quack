@@ -4,18 +4,19 @@ import { DuckStateMachine, DUCK_ANIMATIONS, type DuckState } from "./duckStateMa
 import { RiveDuck } from "./RiveDuck";
 
 const FRAME_SIZE = 32;
-const SCALE = 3;
+const SCALE = 3.5;
 const DISPLAY_SIZE = FRAME_SIZE * SCALE;
 
 type DuckCanvasProps = {
   state: DuckState;
   onDuckClick?: () => void;
   onDuckPointerDown?: () => void;
+  onDuckPointerUp?: () => void;
 };
 
-export function DuckCanvas({ state, onDuckClick, onDuckPointerDown }: DuckCanvasProps) {
+export function DuckCanvas({ state, onDuckClick, onDuckPointerDown, onDuckPointerUp }: DuckCanvasProps) {
   const riveAssetUrl = import.meta.env.VITE_RIVE_ASSET_URL as string | undefined;
-  if (riveAssetUrl) return <RiveDuck assetUrl={riveAssetUrl} state={state} onDuckClick={onDuckClick} onDuckPointerDown={onDuckPointerDown} />;
+  if (riveAssetUrl) return <RiveDuck assetUrl={riveAssetUrl} state={state} onDuckClick={onDuckClick} onDuckPointerDown={onDuckPointerDown} onDuckPointerUp={onDuckPointerUp} />;
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const machineRef = useRef<DuckStateMachine | null>(null);
@@ -77,7 +78,7 @@ export function DuckCanvas({ state, onDuckClick, onDuckPointerDown }: DuckCanvas
   }, []);
 
   return (
-    <button className="duck-hit-area" onClick={onDuckClick} onPointerDown={onDuckPointerDown} type="button" aria-label="Interact with duck">
+    <button className="duck-hit-area" onClick={onDuckClick} onPointerDown={onDuckPointerDown} onPointerUp={onDuckPointerUp} type="button" aria-label="Interact with duck">
       <canvas ref={canvasRef} className="duck-canvas" width={DISPLAY_SIZE} height={DISPLAY_SIZE} />
     </button>
   );

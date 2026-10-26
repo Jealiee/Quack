@@ -6,7 +6,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::json;
-use tauri::{AppHandle, Manager, PhysicalPosition, State, WebviewWindow, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewWindow, WindowEvent};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri_plugin_sql::{Migration, MigrationKind};
 
 #[cfg(target_os = "linux")]
@@ -21,6 +23,23 @@ use std::sync::atomic::{AtomicIsize, Ordering};
 
 #[cfg(target_os = "windows")]
 static ORIGINAL_OVERLAY_WNDPROC: AtomicIsize = AtomicIsize::new(0);
+
+#[cfg(target_os = "windows")]
+static OVERLAY_MENU_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+static ALLOW_APP_EXIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[derive(Default)]
+struct PendingDuckActions(Mutex<PendingDuckState>);
+
+#[derive(Default)]
+struct PendingDuckState {
+    actions: Vec<String>,
+    dashboard_ready: bool,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct SavedOverlayPosition { x: i32, y: i32 }
 
 #[cfg(target_os = "windows")]
 #[repr(C)]
@@ -165,6 +184,16 @@ fn overlay(app: &AppHandle) -> Result<WebviewWindow, String> {
 }
 
 fn place_overlay(window: &WebviewWindow) -> Result<(), String> {
+    if let Ok(app_dir) = window.app_handle().path().app_config_dir() {
+        let path = app_dir.join("overlay-position.json");
+        if let Ok(content) = std::fs::read_to_string(path) {
+            if let Ok(saved) = serde_json::from_str::<SavedOverlayPosition>(&content) {
+                if window.set_position(PhysicalPosition::new(saved.x, saved.y)).is_ok() {
+                    return Ok(());
+                }
+            }
+        }
+    }
     let monitor = window
         .primary_monitor()
         .map_err(|error| error.to_string())?
@@ -177,6 +206,14 @@ fn place_overlay(window: &WebviewWindow) -> Result<(), String> {
 
     window
         .set_position(PhysicalPosition::new(x, y))
+        .map_err(|error| error.to_string())
+}
+
+fn save_overlay_position(window: &WebviewWindow) -> Result<(), String> {
+    let position = window.outer_position().map_err(|error| error.to_string())?;
+    let directory = window.app_handle().path().app_config_dir().map_err(|error| error.to_string())?;
+    std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+    std::fs::write(directory.join("overlay-position.json"), serde_json::to_vec(&SavedOverlayPosition { x: position.x, y: position.y }).map_err(|error| error.to_string())?)
         .map_err(|error| error.to_string())
 }
 
@@ -210,15 +247,14 @@ unsafe extern "system" fn overlay_wnd_proc(
             let width = client.right - client.left;
             let height = client.bottom - client.top;
             let center_x = width as f64 / 2.0;
-            let center_y = height as f64 * 0.58;
-            let radius_x = width as f64 * 0.43;
-            let radius_y = height as f64 * 0.42;
-            if radius_x > 0.0
-                && radius_y > 0.0
-                && ((x as f64 - center_x) / radius_x).powi(2)
-                    + ((y as f64 - center_y) / radius_y).powi(2)
-                    > 1.0
-            {
+            let center_y = height as f64 / 2.0;
+            let duck_hit = ((x as f64 - center_x) / 48.0).powi(2)
+                + ((y as f64 - center_y) / 47.0).powi(2) <= 1.0;
+            let action_hit = OVERLAY_MENU_OPEN.load(Ordering::Acquire)
+                && ((x >= 64 && x <= 196 && y >= 0 && y <= 52)
+                    || (x >= 0 && x <= 132 && y >= height - 62 && y <= height)
+                    || (x >= width - 132 && x <= width && y >= height - 62 && y <= height));
+            if !duck_hit && !action_hit {
                 return HTTRANSPARENT;
             }
         }
@@ -337,7 +373,47 @@ fn show_overlay(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 fn hide_overlay(app: AppHandle) -> Result<(), String> {
-    overlay(&app)?.hide().map_err(|error| error.to_string())
+    let window = overlay(&app)?;
+    let _ = save_overlay_position(&window);
+    window.hide().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn save_current_overlay_position(app: AppHandle) -> Result<(), String> {
+    save_overlay_position(&overlay(&app)?)
+}
+
+#[tauri::command]
+fn route_duck_action(app: AppHandle, action: String, pending: State<'_, PendingDuckActions>) -> Result<(), String> {
+    if !matches!(action.as_str(), "create-task" | "import-medical-document" | "start-break") {
+        return Err("Unknown duck action".to_owned());
+    }
+    let main = app.get_webview_window("main").ok_or_else(|| "main window is unavailable".to_owned())?;
+    if let Ok(mut state) = pending.0.lock() {
+        state.actions.push(action.clone());
+    }
+    let _ = main.show();
+    let _ = main.unminimize();
+    let _ = main.set_focus();
+    if pending.0.lock().map(|state| state.dashboard_ready).unwrap_or(false) {
+        drain_duck_actions(&app, &pending)
+    } else {
+        Ok(())
+    }
+}
+
+fn drain_duck_actions(app: &AppHandle, pending: &State<'_, PendingDuckActions>) -> Result<(), String> {
+    let actions = pending.0.lock().map_err(|_| "duck action queue unavailable".to_owned())?.actions.drain(..).collect::<Vec<_>>();
+    for action in actions {
+        app.emit_to("main", "duck-menu-action", action).map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn dashboard_ready(app: AppHandle, pending: State<'_, PendingDuckActions>) -> Result<(), String> {
+    pending.0.lock().map_err(|_| "duck action queue unavailable".to_owned())?.dashboard_ready = true;
+    drain_duck_actions(&app, &pending)
 }
 
 #[tauri::command]
@@ -345,6 +421,14 @@ fn set_overlay_interactive(app: AppHandle, interactive: bool) -> Result<(), Stri
     overlay(&app)?
         .set_ignore_cursor_events(!interactive)
         .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn set_overlay_menu_open(open: bool) {
+    #[cfg(target_os = "windows")]
+    OVERLAY_MENU_OPEN.store(open, Ordering::Release);
+    #[cfg(not(target_os = "windows"))]
+    let _ = open;
 }
 
 #[tauri::command]
@@ -461,6 +545,7 @@ fn parse_medical_document(
 pub fn run() {
     tauri::Builder::default()
         .manage(Mutex::new(ActivityTracker::new()))
+        .manage(PendingDuckActions::default())
         .plugin(tauri_plugin_notification::init())
         .plugin(
             tauri_plugin_sql::Builder::default()
@@ -478,14 +563,63 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             show_overlay,
             hide_overlay,
+            save_current_overlay_position,
             set_overlay_interactive,
+            set_overlay_menu_open,
+            route_duck_action,
+            dashboard_ready,
             reset_active_screen_session,
             active_screen_seconds,
             screen_time_scope,
             parse_medical_document
         ])
+        .setup(|app| {
+            let open_dashboard = MenuItem::with_id(app, "open-dashboard", "Open Dashboard", true, None::<&str>)?;
+            let show_duck = MenuItem::with_id(app, "show-duck", "Show Duck", true, None::<&str>)?;
+            let hide_duck = MenuItem::with_id(app, "hide-duck", "Hide Duck", true, None::<&str>)?;
+            let exit_quack = MenuItem::with_id(app, "exit-quack", "Exit Quack", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&open_dashboard, &show_duck, &hide_duck, &exit_quack])?;
+            TrayIconBuilder::new()
+                .menu(&menu)
+                .tooltip("Quack")
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, event| match event.id().as_ref() {
+                    "open-dashboard" => {
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.show();
+                            let _ = window.unminimize();
+                            let _ = window.set_focus();
+                        }
+                    }
+                    "show-duck" => { let _ = show_overlay(app.clone()); }
+                    "hide-duck" => { let _ = hide_overlay(app.clone()); }
+                    "exit-quack" => {
+                        ALLOW_APP_EXIT.store(true, std::sync::atomic::Ordering::Release);
+                        let _ = app.exit(0);
+                    }
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                        if let Some(window) = tray.app_handle().get_webview_window("main") {
+                            let _ = window.show();
+                            let _ = window.unminimize();
+                            let _ = window.set_focus();
+                        }
+                    }
+                })
+                .build(app)?;
+            Ok(())
+        })
         .on_window_event(|window, event| {
             if window.label() == "main" {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    if !ALLOW_APP_EXIT.load(std::sync::atomic::Ordering::Acquire) {
+                        api.prevent_close();
+                        let _ = window.hide();
+                        return;
+                    }
+                }
                 if let WindowEvent::Focused(focused) = event {
                     if let Some(tracker) = window.try_state::<Mutex<ActivityTracker>>() {
                         if let Ok(mut tracker) = tracker.lock() {
@@ -495,6 +629,9 @@ pub fn run() {
                 }
             }
             if window.label() == "overlay" && matches!(event, WindowEvent::CloseRequested { .. }) {
+                if let Some(overlay_window) = window.app_handle().get_webview_window("overlay") {
+                    let _ = save_overlay_position(&overlay_window);
+                }
                 let _ = window.hide();
             }
         })

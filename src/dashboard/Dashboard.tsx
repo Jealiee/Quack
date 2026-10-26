@@ -18,6 +18,8 @@ export type DashboardProps = {
   duckState: DuckState;
   setDuckState: (state: DuckState) => void;
   showOverlay: () => Promise<void>;
+  hideOverlay: () => Promise<void>;
+  overlayVisible: boolean;
   toggleOverlayInteraction: () => Promise<void>;
   overlayInteractive: boolean;
   message: string;
@@ -54,6 +56,8 @@ export function Dashboard({
   duckState,
   setDuckState,
   showOverlay,
+  hideOverlay,
+  overlayVisible,
   toggleOverlayInteraction,
   overlayInteractive,
   message,
@@ -102,7 +106,7 @@ export function Dashboard({
       <article className="dashboard-tile companion-tile tile-wide tile-entrance" aria-labelledby="companion-title">
         <div className="tile-topline"><span className="tile-status"><span className="status-dot" />{duckStateLabel(duckState)} · floating</span><span className="tile-kicker">Your companion</span></div>
         <div className="companion-stage"><div className="companion-orbit" aria-hidden="true" /><DuckCanvas state={duckState} onDuckClick={() => setMessage("Quack! The duck is right here.")} /><div className="companion-bubble" role="status">{message === "Your local-first companion is ready." ? "Ready when you are." : message}</div></div>
-        <div className="companion-copy"><div><p className="eyebrow">QUACK / LOCAL-FIRST DESKTOP COMPANION</p><h2 id="companion-title">A calmer desktop, one quack at a time.</h2><p>Tasks, reminders, and health data stay on this device by default.</p></div><div className="companion-actions"><button className="dark-button" onClick={() => void showOverlay()} type="button">{overlayInteractive ? "Hide overlay" : "Show overlay"}</button><button className="light-button" onClick={() => void toggleOverlayInteraction()} type="button">{overlayInteractive ? "Click-through" : "Enable interaction"}</button></div></div>
+        <div className="companion-copy"><div><p className="eyebrow">QUACK / LOCAL-FIRST DESKTOP COMPANION</p><h2 id="companion-title">A calmer desktop, one quack at a time.</h2><p>Tasks, reminders, and health data stay on this device by default.</p></div><div className="companion-actions"><button className="dark-button" onClick={() => void (overlayVisible ? hideOverlay() : showOverlay())} type="button">{overlayVisible ? "Hide overlay" : "Show overlay"}</button><button className="light-button" onClick={() => void toggleOverlayInteraction()} type="button">{overlayInteractive ? "Click-through" : "Enable interaction"}</button></div></div>
         <div className="companion-stats"><Stat label="Done" value={String(tasks.filter((task) => task.status === "completed").length)} /><Stat label="Open" value={String(openTasks.length)} /><Stat label="Streak" value="—" /></div>
       </article>
 

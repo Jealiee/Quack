@@ -34,7 +34,7 @@ export type Reminder = {
 };
 
 export type ExtractedMedicationField = {
-  field: "drug" | "dose" | "route" | "frequency" | "duration" | "start" | "end";
+  field: "drug" | "dose" | "route" | "frequency" | "duration" | "start" | "end" | "active_ingredient" | "instructions" | "prescriber" | "pharmacy";
   originalValue: string | null;
   normalizedValue: string | null;
   confidence: Confidence;
@@ -43,7 +43,7 @@ export type ExtractedMedicationField = {
 
 export type MedicationReview = {
   id: string;
-  sourceFormat: "hl7" | "dicom" | "unknown";
+  sourceFormat: "hl7" | "dicom" | "json" | "doc" | "docx" | "pdf" | "unknown";
   sourceName: string;
   fields: ExtractedMedicationField[];
   warnings: string[];

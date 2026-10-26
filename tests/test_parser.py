@@ -2,7 +2,7 @@ import io
 import unittest
 from pathlib import Path
 
-from parser.service import extract_explicit_labels, parse_dicom, parse_hl7
+from parser.service import extract_explicit_labels, parse_dicom, parse_document, parse_hl7
 
 
 class HL7ParserTests(unittest.TestCase):
@@ -108,6 +108,49 @@ class HL7ParserTests(unittest.TestCase):
         self.assertEqual(values["drug"], "metformin")
         self.assertEqual(values["dose"], "500 mg")
         self.assertEqual(values["route"], "oral")
+
+    def test_json_medication_fields_are_extracted_with_paths(self):
+        result = parse_document('{"medications":[{"medication_name":"metformin","strength":"500 mg","route":"oral","frequency":"BID"}]}', "json", "medications.json")
+        fields = {field["field"]: field for field in result["fields"]}
+        self.assertEqual(fields["drug"]["normalizedValue"], "metformin")
+        self.assertEqual(fields["dose"]["normalizedValue"], "500 mg")
+        self.assertIn("medications[0]", fields["drug"]["source"])
+
+    def test_invalid_json_fails_without_guessing(self):
+        result = parse_document("{not json", "json", "broken.json")
+        self.assertEqual(result["status"], "failed")
+        self.assertTrue(all(field["normalizedValue"] is None for field in result["fields"]))
+
+    def test_text_pdf_is_reviewable(self):
+        from pypdf import PdfWriter
+        # A blank valid PDF exercises the image/empty-PDF failure path without
+        # needing a binary fixture in the repository.
+        buffer = io.BytesIO()
+        writer = PdfWriter()
+        writer.add_blank_page(width=72, height=72)
+        writer.write(buffer)
+        result = parse_document(buffer.getvalue(), "pdf", "blank.pdf")
+        self.assertEqual(result["sourceFormat"], "pdf")
+        self.assertIn("searchable text", " ".join(result["warnings"]))
+
+    def test_docx_paragraphs_and_tables_are_reviewable(self):
+        from docx import Document
+        document = Document()
+        document.add_paragraph("Medication: metformin")
+        table = document.add_table(rows=1, cols=2)
+        table.cell(0, 0).text = "Dose: 500 mg"
+        table.cell(0, 1).text = "Route: oral"
+        buffer = io.BytesIO()
+        document.save(buffer)
+        result = parse_document(buffer.getvalue(), "docx", "medications.docx")
+        fields = {field["field"]: field for field in result["fields"]}
+        self.assertEqual(fields["drug"]["normalizedValue"], "metformin")
+        self.assertEqual(fields["dose"]["normalizedValue"], "500 mg")
+
+    def test_doc_has_a_safe_local_extractor_path(self):
+        result = parse_document(b"not a real doc", "doc", "broken.doc")
+        self.assertEqual(result["sourceFormat"], "doc")
+        self.assertIn("local", " ".join(result["warnings"]).lower())
 
     @unittest.skipUnless(__import__("importlib").util.find_spec("pydicom"), "pydicom is not installed")
     def test_structured_report_text_is_extracted_with_tag_provenance(self):

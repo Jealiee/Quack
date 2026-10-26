@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { Alignment, Fit, Layout, Rive } from "@rive-app/canvas";
 import type { DuckState } from "./duckStateMachine";
 
-type RiveDuckProps = { assetUrl: string; state: DuckState; onDuckClick?: () => void; onDuckPointerDown?: () => void };
+type RiveDuckProps = { assetUrl: string; state: DuckState; onDuckClick?: () => void; onDuckPointerDown?: () => void; onDuckPointerUp?: () => void };
 
 /** Optional production renderer. Set VITE_RIVE_ASSET_URL after providing a
  * reviewed .riv asset; the sprite renderer remains the safe fallback. */
-export function RiveDuck({ assetUrl, state, onDuckClick, onDuckPointerDown }: RiveDuckProps) {
+export function RiveDuck({ assetUrl, state, onDuckClick, onDuckPointerDown, onDuckPointerUp }: RiveDuckProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const riveRef = useRef<Rive | null>(null);
   const [failed, setFailed] = useState(false);
@@ -35,5 +35,5 @@ export function RiveDuck({ assetUrl, state, onDuckClick, onDuckPointerDown }: Ri
   }, [reducedMotion, state]);
 
   if (failed) return <div className="duck-renderer-error" role="status">Duck animation unavailable</div>;
-  return <button className="duck-hit-area" onClick={onDuckClick} onPointerDown={onDuckPointerDown} type="button" aria-label="Interact with duck"><canvas ref={canvasRef} className="duck-canvas rive-canvas" width={192} height={192} /></button>;
+  return <button className="duck-hit-area" onClick={onDuckClick} onPointerDown={onDuckPointerDown} onPointerUp={onDuckPointerUp} type="button" aria-label="Interact with duck"><canvas ref={canvasRef} className="duck-canvas rive-canvas" width={192} height={192} /></button>;
 }

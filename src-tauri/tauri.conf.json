@@ -24,8 +24,8 @@
       {
         "label": "overlay",
         "title": "Quack companion",
-        "width": 192,
-        "height": 192,
+        "width": 260,
+        "height": 260,
         "visible": false,
         "decorations": false,
         "transparent": true,

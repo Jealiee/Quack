@@ -14,3 +14,5 @@ parser/sidecar/
 .env
 .env.*
 !.env.example
+.npm-cache/
+.rust-toolchain/

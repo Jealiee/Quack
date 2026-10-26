@@ -1,7 +1,7 @@
 import type { Confidence, ExtractedMedicationField } from "../domain/models";
 
 export type LocalParseResult = {
-  sourceFormat: "hl7" | "dicom" | "unknown";
+  sourceFormat: "hl7" | "dicom" | "json" | "doc" | "docx" | "pdf" | "unknown";
   sourceName: string;
   fields: ExtractedMedicationField[];
   warnings: string[];
