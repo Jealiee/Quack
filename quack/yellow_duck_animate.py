@@ -20,7 +20,8 @@ class YellowDuck:
         for col in range(count):
             x1 = col * FRAME_SIZE
             y1 = row * FRAME_SIZE
-            frame = sheet.copy(from_coords=(x1, y1, x1 + FRAME_SIZE, y1 + FRAME_SIZE))
+            frame = tk.PhotoImage(width=FRAME_SIZE, height=FRAME_SIZE)
+            frame.tk.call(frame, "copy", sheet, "-from", x1, y1, x1 + FRAME_SIZE, y1 + FRAME_SIZE, "-to", 0, 0)
             frames.append(frame.zoom(SCALE))
         return frames
 
@@ -58,7 +59,8 @@ class YellowDuck:
             self.index = 0
 
         self.label.config(image=frames[self.index])
-        self.root.after(self.delays[self.current], self.animate)
+        self.root.after(self.delays[self.current], self.animate) 
+        
 
     def on_duck_click(self, event):
         # If the window is already open, just bring it forward, prevents opening a million instances at once
