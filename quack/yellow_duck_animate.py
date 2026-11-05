@@ -21,7 +21,7 @@ class YellowDuck:
             x1 = col * FRAME_SIZE
             y1 = row * FRAME_SIZE
             frame = sheet.copy(from_coords=(x1, y1, x1 + FRAME_SIZE, y1 + FRAME_SIZE))
-            frames.append(frame.zoom(SCALE))
+            frames.append(frame)
         return frames
 
     def __init__(self, root):
@@ -29,11 +29,12 @@ class YellowDuck:
 
         sheet = tk.PhotoImage(file=r"assets\ducky_2_spritesheet.png")
 
-        self.animations = {}
+        self.raw_animations = {}
         self.delays = {}
         for name, (row, count, delay) in ANIMATIONS.items():
-            self.animations[name] = self.cut_frames(sheet, row, count)
+            self.raw_animations[name] = self.cut_frames(sheet, row, count)
             self.delays[name] = delay
+        self.apply_scale(SCALE)
 
         self.current = "walk"
         self.index = 0  # track the current frame index
@@ -65,4 +66,14 @@ class YellowDuck:
         if self.main_window is not None and self.main_window.winfo_exists():
             self.main_window.lift()
             return
-        self.main_window = MainWindow(self.root)
+        self.main_window = MainWindow(self.root, self.scale, self.apply_scale)
+
+    def apply_scale(self,scale):
+        self.scale = scale
+        self.animations = {
+        name: [frame.zoom(scale) for frame in frames]
+        for name, frames in self.raw_animations.items()
+        }
+        # update the label right away instead of waiting for the next tick
+        if hasattr(self, "label"):
+            self.label.config(image=self.animations[self.current][self.index])
