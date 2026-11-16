@@ -1,11 +1,3 @@
 https://caz-bee.itch.io/ducky-2 - yellow duck asset
 
-Structure:
-
-Quack!/               
-├── quack/                         # Core functionalities
-├── assets/                        
-├── tests/                         # Testing functionalities
-├── .gitignore
-├── README.md
-└── requirements.txt
+https://paperpluto.itch.io/emotion-icons - free demo icons

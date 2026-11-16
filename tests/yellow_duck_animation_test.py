@@ -22,8 +22,8 @@ def main():
 
     left, top, right, bottom = get_work_area()
     root.update_idletasks() # calculates window size
-    w = root.winfo_reqwidth() # get the width of the duck window
-    h = root.winfo_reqheight() # get the height of the duck window
+    w = duck.width # duck window size (includes headroom for the icon + hop)
+    h = duck.height
     y = bottom - h #(ye ik we don't use it but it doesn't work without it)
     root.geometry(f"{w}x{h}+{left}+{bottom - h}") # places duck on the taskbar (left bottom corner)
     x=left
@@ -48,6 +48,10 @@ def main():
     root.after(3000, duck.set_animation, "walk")
     root.after(6000, duck.set_animation, "bounce")
     root.after(9000, duck.set_animation, "bounce_walk")
+
+    # demo of the external call: duck.react("exclamation") for notifications, duck.react("heart") for ok
+    root.after(12000, duck.react, "exclamation")
+    root.after(16000, duck.react, "heart")
 
     root.mainloop()
 
