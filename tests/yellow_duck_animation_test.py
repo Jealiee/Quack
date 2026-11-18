@@ -38,6 +38,7 @@ def main():
             elif x <= left:
                 x =left
                 step =-step
+                duck.flip()
             root.geometry(f"+{x}+{y}")
         root.after(30,walk)
                 
