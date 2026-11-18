@@ -4,11 +4,6 @@ from ctypes import wintypes
 from quack.yellow_duck_animate import YellowDuck
 
 
-# gets work area - taskbar, bottom of that area is where taskbar starts (where the quack sits)
-def get_work_area():
-    rect = wintypes.RECT()
-    ctypes.windll.user32.SystemParametersInfoW(48, 0, ctypes.byref(rect), 0)
-    return rect.left, rect.top, rect.right, rect.bottom
 
 # Run as module from terminal to avoid issues with relative paths
 def main():
@@ -20,7 +15,7 @@ def main():
 
     duck = YellowDuck(root)
 
-    left, top, right, bottom = get_work_area()
+    left, top, right, bottom = YellowDuck.get_work_area()
     root.update_idletasks() # calculates window size
     w = root.winfo_reqwidth() # get the width of the duck window
     h = root.winfo_reqheight() # get the height of the duck window

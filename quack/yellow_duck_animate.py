@@ -1,5 +1,7 @@
 import tkinter as tk
 from quack.main_window import MainWindow
+import ctypes
+from ctypes import wintypes
 # settings
 FRAME_SIZE = 32
 SCALE = 3
@@ -66,7 +68,7 @@ class YellowDuck:
         if self.main_window is not None and self.main_window.winfo_exists():
             self.main_window.lift()
             return
-        self.main_window = MainWindow(self.root, self.scale, self.apply_scale)
+        self.main_window = MainWindow(self.root, self.apply_scale, self.scale)
 
     def apply_scale(self,scale):
         self.scale = scale
@@ -77,3 +79,16 @@ class YellowDuck:
         # update the label right away instead of waiting for the next tick
         if hasattr(self, "label"):
             self.label.config(image=self.animations[self.current][self.index])
+        self.root.update_idletasks()
+        w = self.root.winfo_reqwidth()
+        h = self.root.winfo_reqheight()
+        _, _, _, bottom = self.get_work_area()
+        self.root.geometry(f"{w}x{h}+{self.root.winfo_x()}+{bottom - h}")
+
+    # gets work area - taskbar, bottom of that area is where taskbar starts (where the quack sits)
+    @staticmethod
+    def get_work_area():
+        rect = wintypes.RECT()
+        ctypes.windll.user32.SystemParametersInfoW(48, 0, ctypes.byref(rect), 0)
+        return rect.left, rect.top, rect.right, rect.bottom
+
