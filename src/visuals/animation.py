@@ -3,6 +3,7 @@ import random
 import tkinter as tk
 
 from src.visuals.main_window import MainWindow
+from src.utils.notifications import send_os_notification
 
 
 FRAME_SIZE = 32
@@ -441,9 +442,9 @@ class YellowDuck:
             self._resume_movement()
         self._update_animation_state()
 
-    def notify(self, *args):
+    def notify(self, title="Quack", detail="You have a new notification"):
         """Play the notification animation and reset its completion timer."""
-        """Play the notification animation briefly when the app has news."""
+        send_os_notification(title, detail)
         self.notification_active = True
         self._update_animation_state()
 

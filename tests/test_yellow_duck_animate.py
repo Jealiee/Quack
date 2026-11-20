@@ -206,8 +206,10 @@ def test_mouse_hover_uses_bounce_and_leaving_returns_to_idle():
     duck.set_animation.assert_called_once_with("idle")
 
 
-def test_notification_uses_bounce_walk_then_returns_to_idle():
+def test_notification_uses_bounce_walk_then_returns_to_idle(monkeypatch):
     root = Mock()
+    os_notification = Mock()
+    monkeypatch.setattr(animation, "send_os_notification", os_notification)
     duck = object.__new__(animation.YellowDuck)
     duck.root = root
     duck.hovering = False
@@ -222,6 +224,10 @@ def test_notification_uses_bounce_walk_then_returns_to_idle():
 
     duck.notify("Timer complete", "The timer has finished")
 
+    os_notification.assert_called_once_with(
+        "Timer complete",
+        "The timer has finished",
+    )
     assert duck.notification_active is True
     duck.set_animation.assert_called_once_with("bounce_walk")
     root.after.assert_called_once_with(3000, duck._finish_notification_animation)

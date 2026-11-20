@@ -10,7 +10,8 @@ to-do items, focus timers, and movement settings.
 - Random corner-to-corner movement with direction-aware sprites.
 - Configurable dwell time at each corner.
 - Optional left-button drag repositioning.
-- Notifications, to-do list, focus timers, and time-out timers.
+- In-app and operating-system notifications for tasks and timers.
+- To-do list, focus timers, and time-out timers.
 
 ## Requirements
 
@@ -87,6 +88,11 @@ Quack uses a borderless, always-on-top Tk window. Windows supports the
 transparent color used around the sprite. Some Linux Tk window managers do
 not support color-key transparency, so the duck can appear with a dark square
 background there.
+
+System notifications use Windows toast notifications or Linux's `notify-send`.
+On Debian/Ubuntu, install the latter with `sudo apt install libnotify-bin` if
+it is not already available. Quack continues to run if desktop notifications
+are unavailable.
 
 ## Project layout
 
