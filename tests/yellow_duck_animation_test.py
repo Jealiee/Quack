@@ -19,10 +19,27 @@ def main():
     root.update_idletasks() # calculates window size
     w = root.winfo_reqwidth() # get the width of the duck window
     h = root.winfo_reqheight() # get the height of the duck window
+    y = bottom - h #(ye ik we don't use it but it doesn't work without it)
     root.geometry(f"{w}x{h}+{left}+{bottom - h}") # places duck on the taskbar (left bottom corner)
-
+    x=left
+    step=2 #pixels per one move
+    def walk ():
+        nonlocal x, step
+        if duck.current in ("walk","bounce_walk"):
+            x+= step
+            if x + w >= right:
+                x=right -w 
+                step=-step
+            elif x <= left:
+                x =left
+                step =-step
+                duck.flip()
+            root.geometry(f"+{x}+{y}")
+        root.after(30,walk)
+                
     duck.set_animation("idle")
     duck.start()
+    walk()
 
     root.after(3000, duck.set_animation, "walk")
     root.after(6000, duck.set_animation, "bounce")
