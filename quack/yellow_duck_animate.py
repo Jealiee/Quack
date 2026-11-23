@@ -19,9 +19,8 @@ ANIMATIONS = {
 
 class YellowDuck:
     # cut the frames from the sprite sheet and return a list with them
-    def cut_frames(self, sheet, row, count, mirror=False):
+    def cut_frames(self, sheet, row, count, size, mirror=False):
         frames = []
-        size = FRAME_SIZE * SCALE
         for col in range(count):
             x1 = col * FRAME_SIZE
             y1 = row * FRAME_SIZE
@@ -35,15 +34,11 @@ class YellowDuck:
     def __init__(self, root):
         self.root = root  # this is the window passed
 
-        sheet = Image.open(r"assets\ducky_2_spritesheet.png").convert("RGBA")
+        self.sheet = Image.open(r"assets\ducky_2_spritesheet.png").convert("RGBA")
 
         self.right = {}
         self.left = {}
-        self.delays = {}
-        for name, (row, count, delay) in ANIMATIONS.items():
-            self.right[name] = self.cut_frames(sheet, row, count)
-            self.left[name] = self.cut_frames(sheet, row, count, mirror=True)
-            self.delays[name] = delay
+        self.delays = {name: delay for name, (row, count, delay) in ANIMATIONS.items()}
         self.apply_scale(SCALE)
 
         self.current = "walk"
@@ -88,21 +83,21 @@ class YellowDuck:
             self.main_window.lift()
             return
         self.main_window = MainWindow(self.root, self.apply_scale, self.scale)
-
-    def apply_scale(self,scale):
+    
+    def apply_scale(self, scale):
         self.scale = scale
-        self.animations = {
-        name: [frame.zoom(scale) for frame in frames]
-        for name, frames in self.raw_animations.items()
-        }
-        # update the label right away instead of waiting for the next tick
-        if hasattr(self, "label"):
-            self.label.config(image=self.animations[self.current][self.index])
-        self.root.update_idletasks()
-        w = self.root.winfo_reqwidth()
-        h = self.root.winfo_reqheight()
+        size = FRAME_SIZE * scale
+        self.right = {}
+        self.left = {}
+        for name, (row, count, delay) in ANIMATIONS.items():
+            self.right[name] = self.cut_frames(self.sheet, row, count, size)
+            self.left[name] = self.cut_frames(self.sheet, row, count, size, mirror=True)
         _, _, _, bottom = self.get_work_area()
-        self.root.geometry(f"{w}x{h}+{self.root.winfo_x()}+{bottom - h}")
+        self.root.geometry(f"{size}x{size}+{self.root.winfo_x()}+{bottom - size}")
+       
+    def flip(self):
+        self.dir = -self.dir
+    
 
     # gets work area - taskbar, bottom of that area is where taskbar starts (where the quack sits)
     @staticmethod
