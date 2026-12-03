@@ -60,7 +60,7 @@ class YellowDuck:
 
         self.current = "walk"
         self.index = 0  # track the current frame index
-                self.dir = 1  # 1 = right, -1 = left
+        self.dir = 1  # 1 = right, -1 = left
         self.x = 0
         self.y = root.winfo_screenheight() - FRAME_SIZE * SCALE - 50
 
