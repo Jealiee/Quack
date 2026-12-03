@@ -38,13 +38,14 @@ def main():
             elif x <= left:
                 x =left
                 step =-step
-                duck.flip()
+                #duck.flip()
             root.geometry(f"+{x}+{y}")
         root.after(30,walk)
                 
     duck.set_animation("idle")
     duck.start()
     walk()
+    
 
     root.after(3000, duck.set_animation, "walk")
     root.after(6000, duck.set_animation, "bounce")
