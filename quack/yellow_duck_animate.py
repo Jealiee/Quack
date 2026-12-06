@@ -1,8 +1,12 @@
 import math
 import queue
+from pathlib import Path
 import tkinter as tk
 from PIL import Image, ImageTk, ImageOps
 from quack.main_window import MainWindow
+from quack.reminders import ReminderStore
+
+ASSETS = Path(__file__).resolve().parents[1] / "assets"
 # settings
 FRAME_SIZE = 32
 SCALE = 3
@@ -18,8 +22,8 @@ ANIMATIONS = {
 
 # reactions: name -> icon file shown above the duck
 REACTIONS = {
-    "exclamation": r"assets\exclamation_mark_icon.png",  # notification
-    "heart": r"assets\heart_icon.png",  # "ok" / acknowledged
+    "exclamation": ASSETS / "exclamation_mark_icon.png",  # notification
+    "heart": ASSETS / "heart_icon.png",  # "ok" / acknowledged
 }
 HEADROOM = 70  # empty space above the duck inside the window for the icon and the hop
 ICON_Y = 20  # px from the top of the window, bigger = icon lower / closer to the duck
@@ -45,10 +49,12 @@ class YellowDuck:
             frames.append(ImageTk.PhotoImage(frame))
         return frames
 
-    def __init__(self, root):
+    def __init__(self, root, store=None):
+        self.store = store
+        self.pending_items = []
         self.root = root  # this is the window passed
 
-        sheet = Image.open(r"assets\ducky_2_spritesheet.png").convert("RGBA")
+        sheet = Image.open(ASSETS / "ducky_2_spritesheet.png").convert("RGBA")
 
         self.right = {}
         self.left = {}
@@ -84,6 +90,8 @@ class YellowDuck:
         self.animate()
         self.move()
         self.poll_reactions()
+        if self.store is not None:
+            self.poll_reminders()
 
     # PUBLIC: call this from anywhere (even another thread) to make the duck bounce + show an icon
     # kind: "exclamation" for a notification, "heart" for ok / acknowledged
@@ -157,9 +165,23 @@ class YellowDuck:
         self.label.config(image=frames[self.index])
         self.root.after(self.delays[self.current], self.animate)
 
-    def on_duck_click(self, event):
-        # If the window is already open, just bring it forward, prevents opening a million instances at once
+    def refresh_reminders(self):
+        items = self.store.pending()
+        if items and not self.pending_items:
+            self.notify()
+        self.pending_items = items
         if self.main_window is not None and self.main_window.winfo_exists():
-            self.main_window.lift()
-            return
-        self.main_window = MainWindow(self.root)
+            self.main_window.show_pending(items)
+
+    def poll_reminders(self):
+        self.refresh_reminders()
+        self.root.after(1000, self.poll_reminders)
+
+    def on_duck_click(self, event):
+        if self.store is None:  # standalone animation demo
+            self.store = ReminderStore(":memory:")
+            self.poll_reminders()
+        if self.main_window is None or not self.main_window.winfo_exists():
+            self.main_window = MainWindow(self.root, self.store, self.refresh_reminders)
+        self.refresh_reminders()
+        self.main_window.open_inbox()
