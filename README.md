@@ -55,3 +55,4 @@ py -m tests.yellow_duck_animation_test
 
 - [Yellow duck by Caz Bee](https://caz-bee.itch.io/ducky-2)
 - [Emotion icons by PaperPluto](https://paperpluto.itch.io/emotion-icons)
+- [Soft duckling quack call by ElevenLabs](https://elevenlabs.io/sound-effects/quack), trimmed to the first quack

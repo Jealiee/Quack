@@ -29,7 +29,7 @@ class MainWindow(tk.Toplevel):
         super().__init__(root)
         self.store = store
         self.changed = changed
-        self.acknowledged = acknowledged  # called when a reminder is done / completed / dismissed
+        self.acknowledged = acknowledged  # called when a reminder is done 
         self.snoozed = snoozed  # called when a reminder is snoozed
         self.title("Quack")
         self.geometry("620x420")

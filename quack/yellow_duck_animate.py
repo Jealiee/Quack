@@ -1,5 +1,6 @@
 import math
 import queue
+import winsound
 from pathlib import Path
 import tkinter as tk
 from PIL import Image, ImageTk, ImageOps
@@ -25,6 +26,10 @@ REACTIONS = {
     "exclamation": ASSETS / "exclamation_mark_icon.png",  # notification
     "heart": ASSETS / "heart_icon.png",  # "ok" / acknowledged
     "anger": ASSETS / "anger_icon.png",  # annoyed duck
+}
+# sounds: reaction name -> wav file played when that reaction starts
+SOUNDS = {
+    "exclamation": ASSETS / "quack.wav",
 }
 HEADROOM = 70  # empty space above the duck inside the window for the icon and the hop
 ICON_Y = 20  # px from the top of the window, bigger = icon lower / closer to the duck
@@ -95,7 +100,6 @@ class YellowDuck:
             self.poll_reminders()
 
     # PUBLIC: call this from anywhere (even another thread) to make the duck bounce + show an icon
-    # kind: "exclamation" for a notification, "heart" for ok / acknowledged
     def react(self, kind):
         if kind not in self.icons:
             raise ValueError(f"unknown reaction {kind!r}, use one of {list(self.icons)}")
@@ -128,6 +132,8 @@ class YellowDuck:
         self.reacting = True
 
         self.set_animation("bounce")
+        if kind in SOUNDS:
+            winsound.PlaySound(str(SOUNDS[kind]), winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
         icon = self.icons[kind]
         self.icon_label.config(image=icon)
         self.icon_label.place(x=(self.width - icon.width()) // 2, y=min(ICON_Y, HEADROOM - icon.height()))
