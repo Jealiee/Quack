@@ -1,5 +1,6 @@
 import math
 import queue
+import random
 import winsound
 from pathlib import Path
 import tkinter as tk
@@ -37,6 +38,10 @@ HOP_HEIGHT = 18  # px
 HOP_COUNT = 2
 HOP_MS = 450  # duration of one hop
 TICK_MS = 30
+PAUSE_EVERY_MS = (4000, 12000)  # walk duration (random between these two values) 
+PAUSE_FOR_MS = (1500, 3000) 
+PAUSE_ANIMATIONS = ("bounce", "bounce", "bounce", "bounce_walk", "idle", "idle", "idle", "idle")  #repeated = more likely
+TURN_CHANCE = 0.3
 TRANSPARENT = "#010101"
 
 
@@ -96,10 +101,34 @@ class YellowDuck:
         self.animate()
         self.move()
         self.poll_reactions()
+        self.schedule_pause()
         if self.store is not None:
             self.poll_reminders()
 
-    # PUBLIC: call this from anywhere (even another thread) to make the duck bounce + show an icon
+    # random duck behavior
+    def schedule_pause(self):
+        self.root.after(random.randint(*PAUSE_EVERY_MS), self.pause)
+
+    def pause(self):
+        if self.current == "walk" and not getattr(self, "reacting", False):
+            name = random.choice(PAUSE_ANIMATIONS)
+            self.set_animation(name)
+            loop_ms = len(self.right[name]) * self.delays[name]
+            loops = max(1, round(random.randint(*PAUSE_FOR_MS) / loop_ms))
+            self.root.after(loops * loop_ms, self.resume)
+        else:
+            self.schedule_pause()
+
+    def resume(self):
+        if getattr(self, "reacting", False):
+            self.previous = "walk"
+        else:
+            if random.random() < TURN_CHANCE:
+                self.dir = -self.dir  # changed her mind, go the other way
+            self.set_animation("walk")
+        self.schedule_pause()
+
+    # PUBLIC: call this from anywhere (even another thread) to make the duck react
     def react(self, kind):
         if kind not in self.icons:
             raise ValueError(f"unknown reaction {kind!r}, use one of {list(self.icons)}")
@@ -114,7 +143,7 @@ class YellowDuck:
     def angry(self):
         self.react("anger")
 
-    # tkinter is not thread safe, so reactions are queued and picked up on the tk thread
+    # reactions are queued and picked up on the tk thread
     def poll_reactions(self):
         try:
             while True:
@@ -126,7 +155,6 @@ class YellowDuck:
     def start_reaction(self, kind):
         self.reaction_id += 1
         rid = self.reaction_id
-        # if we interrupt a running reaction, keep the animation from before it
         if not getattr(self, "reacting", False):
             self.previous = self.current
         self.reacting = True
@@ -142,7 +170,7 @@ class YellowDuck:
         self.hop(rid, 0, total)
 
     def hop(self, rid, elapsed, total):
-        if rid != self.reaction_id:  # a newer reaction took over
+        if rid != self.reaction_id:
             return
         if elapsed >= total:
             self.label.place(x=0, y=HEADROOM)
@@ -157,6 +185,14 @@ class YellowDuck:
     def set_animation(self, name):
         self.current = name
         self.index = 0
+        if getattr(self, "animate_job", None) is not None:
+            self.root.after_cancel(self.animate_job)
+            self.show_frame()
+
+    def show_frame(self):
+        frames = (self.right if self.dir == 1 else self.left)[self.current]
+        self.label.config(image=frames[self.index])
+        self.animate_job = self.root.after(self.delays[self.current], self.animate)
 
     def move(self):
         if self.current in ("walk", "bounce_walk"):
@@ -167,13 +203,9 @@ class YellowDuck:
         self.root.after(30, self.move)
 
     def animate(self):
-        frames = (self.right if self.dir == 1 else self.left)[self.current]
-
-        # loop back to the first frame if we reach the end
-        self.index = (self.index + 1) % len(frames)
-
-        self.label.config(image=frames[self.index])
-        self.root.after(self.delays[self.current], self.animate)
+        # loop back to the first frame
+        self.index = (self.index + 1) % len(self.right[self.current])
+        self.show_frame()
 
     def refresh_reminders(self):
         items = self.store.pending()
@@ -188,7 +220,7 @@ class YellowDuck:
         self.root.after(1000, self.poll_reminders)
 
     def on_duck_click(self, event):
-        if self.store is None:  # standalone animation demo
+        if self.store is None:
             self.store = ReminderStore(":memory:")
             self.poll_reminders()
         if self.main_window is None or not self.main_window.winfo_exists():
