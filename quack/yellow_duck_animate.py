@@ -22,15 +22,16 @@ ANIMATIONS = {
     "bounce_walk": (3, 6, 100),
 }
 
-# reactions: name -> icon file shown above the duck
 REACTIONS = {
     "exclamation": ASSETS / "exclamation_mark_icon.png",  # notification
     "heart": ASSETS / "heart_icon.png",  # "ok" / acknowledged
     "anger": ASSETS / "anger_icon.png",  # annoyed duck
 }
-# sounds: reaction name -> wav file played when that reaction starts
+
 SOUNDS = {
     "exclamation": ASSETS / "quack.wav",
+    "heart": ASSETS / "quack_heart.wav",
+    "anger": ASSETS / "quack_snooze.wav",
 }
 HEADROOM = 70  # empty space above the duck inside the window for the icon and the hop
 ICON_Y = 20  # px from the top of the window, bigger = icon lower / closer to the duck
