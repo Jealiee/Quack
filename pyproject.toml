@@ -1,0 +1,7 @@
+[project]
+name = "quack"
+version = "0.1.0"
+description = "A Windows desktop duck for tasks, breaks and focus sessions"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = ["Pillow>=11"]
