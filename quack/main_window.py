@@ -25,10 +25,12 @@ def table(parent, columns):
 
 
 class MainWindow(tk.Toplevel):
-    def __init__(self, root, store, changed):
+    def __init__(self, root, store, changed, acknowledged=lambda: None, snoozed=lambda: None):
         super().__init__(root)
         self.store = store
         self.changed = changed
+        self.acknowledged = acknowledged  # called when a reminder is done / completed / dismissed
+        self.snoozed = snoozed  # called when a reminder is snoozed
         self.title("Quack")
         self.geometry("620x420")
         self.minsize(540, 365)
@@ -95,6 +97,10 @@ class MainWindow(tk.Toplevel):
         self.store.resolve(self.reminders.selection()[0], snooze)
         self.refresh_tasks()
         self.changed()
+        if snooze:
+            self.snoozed()
+        else:
+            self.acknowledged()
 
     def refresh_tasks(self):
         self.tasks_view.delete(*self.tasks_view.get_children())
@@ -112,6 +118,7 @@ class MainWindow(tk.Toplevel):
         self.store.resolve("task-" + self.tasks_view.selection()[0])
         self.refresh_tasks()
         self.changed()
+        self.acknowledged()
 
     def task_form(self, key=None):
         row = self.tasks.get(key)

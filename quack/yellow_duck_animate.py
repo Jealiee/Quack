@@ -24,6 +24,7 @@ ANIMATIONS = {
 REACTIONS = {
     "exclamation": ASSETS / "exclamation_mark_icon.png",  # notification
     "heart": ASSETS / "heart_icon.png",  # "ok" / acknowledged
+    "anger": ASSETS / "anger_icon.png",  # annoyed duck
 }
 HEADROOM = 70  # empty space above the duck inside the window for the icon and the hop
 ICON_Y = 20  # px from the top of the window, bigger = icon lower / closer to the duck
@@ -106,6 +107,9 @@ class YellowDuck:
     def acknowledge(self):
         self.react("heart")
 
+    def angry(self):
+        self.react("anger")
+
     # tkinter is not thread safe, so reactions are queued and picked up on the tk thread
     def poll_reactions(self):
         try:
@@ -126,7 +130,7 @@ class YellowDuck:
         self.set_animation("bounce")
         icon = self.icons[kind]
         self.icon_label.config(image=icon)
-        self.icon_label.place(x=(self.width - icon.width()) // 2, y=ICON_Y)
+        self.icon_label.place(x=(self.width - icon.width()) // 2, y=min(ICON_Y, HEADROOM - icon.height()))
 
         total = HOP_MS * HOP_COUNT
         self.hop(rid, 0, total)
@@ -182,6 +186,6 @@ class YellowDuck:
             self.store = ReminderStore(":memory:")
             self.poll_reminders()
         if self.main_window is None or not self.main_window.winfo_exists():
-            self.main_window = MainWindow(self.root, self.store, self.refresh_reminders)
+            self.main_window = MainWindow(self.root, self.store, self.refresh_reminders, self.acknowledge, self.angry)
         self.refresh_reminders()
         self.main_window.open_inbox()
