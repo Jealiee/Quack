@@ -2,6 +2,7 @@
 import random
 import sqlite3
 import time
+import math
 
 FACTS = (
     "An octopus has three hearts.",
@@ -32,6 +33,10 @@ class ReminderStore:
             CREATE TABLE IF NOT EXISTS seen_facts (fact TEXT PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS preferences (name TEXT PRIMARY KEY, enabled INTEGER);
             INSERT OR IGNORE INTO preferences VALUES ('task', 1);
+            CREATE TABLE IF NOT EXISTS items (
+            id INTEGER PRIMARY KEY, name TEXT NOT NULL, amount REAL NOT NULL,
+            dose REAL NOT NULL, per_day REAL NOT NULL, due REAL NOT NULL, remind_at REAL NOT NULL
+);
         """)
         with self.db:
             for kind, (low, high) in DEFAULTS.items():
@@ -51,6 +56,35 @@ class ReminderStore:
         when = self.clock() + 60 * random.randint(low, high)
         self.db.execute("UPDATE recurring SET next_at=?,state='waiting',message=NULL WHERE kind=?", (when, kind))
 
+    def save_item(self, name, amount, dose, per_day):
+        name = name.strip()
+        if not name or amount < 0 or dose <= 0 or per_day <= 0:
+            raise ValueError("Enter a name, an amount, a dose and how many times per day.")
+        due = self.clock() + 86400 / per_day
+        with self.db:
+            return self.db.execute(
+                "INSERT INTO items(name,amount,dose,per_day,due,remind_at) VALUES (?,?,?,?,?,?)",
+                (name, amount, dose, per_day, due, due)).lastrowid
+
+    def items(self):
+        return list(self.db.execute("SELECT * FROM items ORDER BY name"))
+
+    def update_item(self, item_id, name, amount, dose, per_day):
+        name = name.strip()
+        if not name or amount < 0 or dose <= 0 or per_day <= 0:
+            raise ValueError("Enter a name, an amount, a dose and how many times per day.")
+        with self.db:
+            self.db.execute("UPDATE items SET name=?,amount=?,dose=?,per_day=? WHERE id=?",
+                            (name, amount, dose, per_day, item_id))
+
+    def delete_item(self, item_id):
+        with self.db:
+            self.db.execute("DELETE FROM items WHERE id=?", (item_id,))
+    
+    def days_left(self, item_id):
+        r = self.db.execute("SELECT amount,dose,per_day FROM items WHERE id=?", (item_id,)).fetchone()
+        return math.floor(r["amount"] / (r["dose"] * r["per_day"]))
+    
     def configure(self, tasks_enabled, values):
         with self.db:
             self.db.execute("UPDATE preferences SET enabled=? WHERE name='task'", (tasks_enabled,))
@@ -100,6 +134,8 @@ class ReminderStore:
                 self.db.execute("UPDATE recurring SET state='pending',message=? WHERE kind=?", (message, kind))
         result = []
         if self.tasks_enabled():
+            result.extend((f"item-{r['id']}", f"Time to take {r['name']}.", r["due"]) for r in self.db.execute(
+    "SELECT * FROM items WHERE amount>0 AND remind_at<=? ORDER BY due,id", (now,)))
             result.extend((f"task-{r['id']}", r["title"], r["due"]) for r in self.db.execute(
                 "SELECT * FROM tasks WHERE done=0 AND remind_at<=? ORDER BY due,id", (now,)))
         result.extend((r["kind"], r["message"], None) for r in self.db.execute(
@@ -115,6 +151,17 @@ class ReminderStore:
                     self.db.execute("UPDATE tasks SET remind_at=? WHERE id=?", (when, task_id))
                 else:
                     self.db.execute("UPDATE tasks SET done=1 WHERE id=?", (task_id,))
+
+            elif key.startswith("item-"):
+                item_id = int(key[5:])
+                if snooze:
+                    self.db.execute("UPDATE items SET remind_at=? WHERE id=?", (when, item_id))
+                else:
+                    r = self.db.execute("SELECT per_day FROM items WHERE id=?", (item_id,)).fetchone()
+                    nxt = self.clock() + 86400 / r["per_day"]
+                    self.db.execute("UPDATE items SET amount=MAX(amount-dose,0),due=?,remind_at=? WHERE id=?",
+                                    (nxt, nxt, item_id))
+            
             elif snooze:
                 self.db.execute("UPDATE recurring SET state='snoozed',next_at=? WHERE kind=?", (when, key))
             else:

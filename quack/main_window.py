@@ -1,5 +1,5 @@
 import tkinter as tk
-from datetime import datetime, timedelta
+from datetime import date,datetime, timedelta
 from tkinter import messagebox, ttk
 
 LABELS = {"fact": "Random fact", "water": "Drink water", "screen": "Screen break"}
@@ -48,9 +48,10 @@ class MainWindow(tk.Toplevel):
         
         self.tabs = ttk.Notebook(self)
         self.tabs.pack(fill="both", expand=True, padx=12, pady=12)
-        self.inbox, self.tasks_tab, self.settings_tab = [
-            ttk.Frame(self.tabs, padding=12) for _ in range(3)]
-        for tab, name in zip((self.inbox, self.tasks_tab, self.settings_tab), ("Reminders", "Tasks", "Settings")):
+        self.inbox, self.tasks_tab, self.items_tab, self.settings_tab = [
+            ttk.Frame(self.tabs, padding=12) for _ in range(4)]
+        for tab, name in zip((self.inbox, self.tasks_tab, self.items_tab, self.settings_tab),
+                            ("Reminders", "Tasks", "Items", "Settings")):
             self.tabs.add(tab, text=name)
         self.pending = {}
         self.reminders = table(self.inbox, [("Reminder", 145), ("Due", 160)])
@@ -75,6 +76,17 @@ class MainWindow(tk.Toplevel):
         self.complete.pack(side="left")
         self.tasks_view.bind("<<TreeviewSelect>>", lambda _: self.task_selection())
         self.refresh_tasks()
+        self.items_view = table(self.items_tab, [("Item", 140), ("Left", 70), ("Days left", 80), ("Runs out", 110)])
+        actions = ttk.Frame(self.items_tab)
+        actions.pack(fill="x")
+        ttk.Button(actions, text="Add item", command=self.item_form).pack(side="left")
+        self.edit_item = ttk.Button(actions, text="Edit",
+                                    command=lambda: self.item_form(self.items_view.selection()[0]))
+        self.edit_item.pack(side="left", padx=6)
+        self.delete_item = ttk.Button(actions, text="Delete", command=self.remove_item)
+        self.delete_item.pack(side="left")
+        self.items_view.bind("<<TreeviewSelect>>", lambda _: self.item_selection())
+        self.refresh_items()
         self.make_settings()
         ttk.Button(self, text="Quit Quack", command=root.destroy).pack(anchor="e", padx=12, pady=(0, 10))
 
@@ -108,6 +120,7 @@ class MainWindow(tk.Toplevel):
     def resolve(self, snooze=False):
         self.store.resolve(self.reminders.selection()[0], snooze)
         self.refresh_tasks()
+        self.refresh_items()
         self.changed()
         if snooze:
             self.snoozed()
@@ -199,3 +212,65 @@ class MainWindow(tk.Toplevel):
             return
         self.changed()
         self.status.configure(text="Settings saved.")
+
+    def refresh_items(self):
+        self.items_view.delete(*self.items_view.get_children())
+        self.item_rows = {str(r["id"]): r for r in self.store.items()}
+        for key, r in self.item_rows.items():
+            days = self.store.days_left(r["id"])
+            runs_out = (date.today() + timedelta(days=days)).isoformat()
+            self.items_view.insert("", "end", iid=key,
+                                values=(r["name"], f"{r['amount']:g}", days, runs_out))
+        self.item_selection()
+
+    def item_selection(self):
+        state = "normal" if self.items_view.selection() else "disabled"
+        self.edit_item.configure(state=state)
+        self.delete_item.configure(state=state)
+
+    def remove_item(self):
+        key = self.items_view.selection()[0]
+        if messagebox.askyesno("Delete item", "Delete this item?", parent=self):
+            self.store.delete_item(int(key))
+            self.refresh_items()
+            self.changed()
+
+    def item_form(self, key=None):
+        row = self.item_rows.get(key)
+        dialog = tk.Toplevel(self)
+        dialog.title("Edit item" if row else "Add item")
+        dialog.transient(self)
+        dialog.resizable(False, False)
+        panel = ttk.Frame(dialog, padding=14)
+        panel.pack()
+        values = (row["name"], f"{row['amount']:g}", f"{row['dose']:g}", f"{row['per_day']:g}") \
+            if row else ("", "30", "1", "1")
+        labels = ("Name", "Amount in stock", "Amount per intake", "Intakes per day (0.5 = every other day)")
+        fields = []
+        for i, (label, value) in enumerate(zip(labels, values)):
+            ttk.Label(panel, text=label).grid(row=i, column=0, sticky="w", pady=5)
+            entry = ttk.Entry(panel, width=24)
+            entry.insert(0, value)
+            entry.grid(row=i, column=1, padx=(10, 0))
+            fields.append(entry)
+
+        def save():
+            try:
+                name = fields[0].get()
+                amount, dose, per_day = (float(f.get()) for f in fields[1:])
+                if row:
+                    self.store.update_item(int(key), name, amount, dose, per_day)
+                else:
+                    self.store.save_item(name, amount, dose, per_day)
+            except ValueError:
+                messagebox.showerror("Check item", "Enter a name and positive numbers for dose and intakes per day.", parent=dialog)
+                return
+            dialog.destroy()
+            self.refresh_items()
+            self.changed()
+
+        ttk.Button(panel, text="Save item", command=save).grid(row=4, column=1, sticky="e", pady=(10, 0))
+        dialog.bind("<Return>", lambda _: save())
+        dialog.bind("<Escape>", lambda _: dialog.destroy())
+        dialog.grab_set()
+        fields[0].focus_set()
