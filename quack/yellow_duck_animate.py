@@ -68,7 +68,7 @@ class YellowDuck:
         self.root = root  # this is the window passed
 
         sheet = Image.open(ASSETS / "ducky_2_spritesheet.png").convert("RGBA")
-
+        self.sheet = sheet
         self.right = {}
         self.left = {}
         self.delays = {name: delay for name, (row, count, delay) in ANIMATIONS.items()}
@@ -223,9 +223,14 @@ class YellowDuck:
             self.store = ReminderStore(":memory:")
             self.poll_reminders()
         if self.main_window is None or not self.main_window.winfo_exists():
-            self.main_window = MainWindow(self.root, self.store, self.refresh_reminders, self.acknowledge, self.angry)
+            self.main_window = MainWindow(
+                        self.root, self.store, self.refresh_reminders,
+                        self.acknowledge, self.angry,
+                        self.apply_scale, self.scale,
+                    )
         self.refresh_reminders()
         self.main_window.open_inbox()
+        
 
     def apply_scale(self, scale):
         self.scale = scale

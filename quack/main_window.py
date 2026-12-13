@@ -27,7 +27,9 @@ def table(parent, columns):
 class MainWindow(tk.Toplevel):
     MIN_SCALE = 1
     MAX_SCALE = 6
-    def __init__(self, root,on_scale_change, current_scale=3, store, changed, acknowledged=lambda: None, snoozed=lambda: None):
+    def __init__(self, root, store, changed, acknowledged=lambda: None,
+             snoozed=lambda: None, on_scale_change=lambda scale: None,
+             current_scale=3):
         super().__init__(root)
         self.store = store
         self.changed = changed
