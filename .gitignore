@@ -1,5 +1,25 @@
+# Python environments and generated files
 .venv/
+venv/
 __pycache__/
 *.pyc
+*.pyo
+.pytest_cache/
+.coverage
+htmlcov/
+build/
+dist/
+*.egg-info/
+
+# Local Quack reminder data and SQLite sidecars
+reminders.sqlite3
+reminders.sqlite3-journal
+reminders.sqlite3-wal
+reminders.sqlite3-shm
+
+# Editor and OS metadata
 .idea/
 .vscode/
+.DS_Store
+Thumbs.db
+Desktop.ini
