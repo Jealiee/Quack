@@ -1,6 +1,7 @@
 import tkinter as tk
 from datetime import datetime, timedelta
 from tkinter import messagebox, ttk
+import sv_ttk
 
 LABELS = {"fact": "Random fact", "water": "Drink water", "screen": "Screen break"}
 DATE_FORMAT = "%Y-%m-%d %H:%M"
@@ -24,34 +25,175 @@ def table(parent, columns):
     return tree
 
 
+def apply_cute_theme(root, dark: bool, slider=None):
+    try:
+        sv_ttk.set_theme("dark" if dark else "light")
+    except Exception:
+        pass
+
+    style = ttk.Style(root)
+    style.theme_use("clam")
+
+    if dark:
+        bg = "#2b213a"
+        card = "#3b2d52"
+        surface = "#4a3866"
+        accent = "#ff9ebb"
+        accent_alt = "#ffd6a5"
+        select_bg = "#c8b6ff"
+        text = "#fff5fa"
+        muted = "#e2cfe9"
+        ink = "#2a1833"
+        border = "#7a5c9e"
+    else:
+        bg = "#ffffff"
+        card = "#ff9a56"
+        surface = "#ef7627"
+        accent = "#d162a4"
+        accent_alt = "#ff9a56"
+        select_bg = "#b55690"
+        text = "#4a1c34"
+        muted = "#8a3c63"
+        ink = "#ffffff"
+        border = "#d162a4"
+
+    root.configure(bg=bg)
+
+    style.configure(".", background=bg, foreground=text, bordercolor=border, font=("Segoe UI", 10))
+    style.configure("TFrame", background=bg)
+    style.configure("Card.TFrame", background=card)
+    style.configure("TLabel", background=bg, foreground=text, font=("Segoe UI", 10))
+    style.configure("Muted.TLabel", background=bg, foreground=muted, font=("Segoe UI", 9))
+
+    style.configure(
+        "TButton",
+        background=surface,
+        foreground=text,
+        bordercolor=border,
+        lightcolor=card,
+        darkcolor=surface,
+        padding=(14, 7),
+        relief="flat",
+        font=("Segoe UI", 10, "bold"),
+    )
+    style.map(
+        "TButton",
+        background=[("active", accent), ("pressed", accent_alt), ("disabled", card)],
+        foreground=[("active", ink), ("pressed", ink), ("disabled", muted)],
+    )
+
+    style.configure("TCheckbutton", background=bg, foreground=text, indicatorcolor=card, font=("Segoe UI", 10))
+    style.map("TCheckbutton", indicatorcolor=[("selected", accent)])
+
+    style.configure(
+        "Switch.TCheckbutton",
+        background=surface,
+        foreground=text,
+        padding=(10, 5),
+        font=("Segoe UI", 10, "bold"),
+    )
+    style.map("Switch.TCheckbutton", background=[("selected", accent), ("active", accent_alt)], foreground=[("selected", ink)])
+
+    style.configure("TNotebook", background=bg, borderwidth=0, tabmargins=(4, 4, 4, 0))
+    style.configure(
+        "TNotebook.Tab",
+        background=surface,
+        foreground=muted,
+        padding=(16, 8),
+        borderwidth=0,
+        font=("Segoe UI", 10, "bold"),
+    )
+    style.map(
+        "TNotebook.Tab",
+        background=[("selected", accent), ("active", accent_alt)],
+        foreground=[("selected", ink), ("active", ink)],
+    )
+
+    style.configure(
+        "Treeview",
+        background=card,
+        fieldbackground=card,
+        foreground=text,
+        bordercolor=border,
+        rowheight=30,
+        relief="flat",
+        font=("Segoe UI", 10),
+    )
+    style.map(
+        "Treeview",
+        background=[("selected", select_bg)],
+        foreground=[("selected", ink)],
+    )
+    style.configure(
+        "Treeview.Heading",
+        background=surface,
+        foreground=text,
+        relief="flat",
+        font=("Segoe UI", 10, "bold"),
+    )
+    style.map("Treeview.Heading", background=[("active", accent_alt)], foreground=[("active", ink)])
+
+    style.configure("TEntry", fieldbackground=card, foreground=text, insertcolor=text, padding=5)
+    style.configure("Vertical.TScrollbar", background=surface, troughcolor=bg, arrowcolor=text, bordercolor=border)
+
+    if slider is not None:
+        slider.configure(
+            bg=bg,
+            fg=text,
+            activebackground=accent,
+            troughcolor=surface,
+            highlightbackground=bg,
+            highlightcolor=accent,
+            highlightthickness=1,
+            bd=0,
+            relief="flat",
+        )
+
+
 class MainWindow(tk.Toplevel):
     MIN_SCALE = 1
     MAX_SCALE = 6
+
     def __init__(self, root, store, changed, acknowledged=lambda: None,
-             snoozed=lambda: None, on_scale_change=lambda scale: None,
-             current_scale=3):
+                 snoozed=lambda: None, on_scale_change=lambda scale: None,
+                 current_scale=3):
         super().__init__(root)
         self.store = store
         self.changed = changed
-        self.acknowledged = acknowledged  # called when a reminder is done 
-        self.snoozed = snoozed  # called when a reminder is snoozed
+        self.acknowledged = acknowledged
+        self.snoozed = snoozed
         self.title("Quack")
-        self.geometry("620x420")
-        self.minsize(540, 365)
+
         self.size_slider = tk.Scale(
-        self, from_=self.MIN_SCALE, to=self.MAX_SCALE,
-        orient="horizontal", label="Duck size",
-        command=lambda value: on_scale_change(int(value)),
+            self,
+            from_=self.MIN_SCALE,
+            to=self.MAX_SCALE,
+            orient="horizontal",
+            label="Duck size",
+            command=lambda value: on_scale_change(int(value)),
         )
         self.size_slider.set(current_scale)
         self.size_slider.pack(fill="x", padx=10)
-        
+
+        footer = ttk.Frame(self)
+        footer.pack(side="bottom", fill="x", padx=12, pady=(0, 10))
+        self.dark = tk.BooleanVar(self, value=False)
+        ttk.Checkbutton(
+            footer,
+            text="Dark mode",
+            style="Switch.TCheckbutton",
+            variable=self.dark,
+            command=self.change_theme,
+        ).pack(side="left")
+
         self.tabs = ttk.Notebook(self)
         self.tabs.pack(fill="both", expand=True, padx=12, pady=12)
         self.inbox, self.tasks_tab, self.settings_tab = [
-            ttk.Frame(self.tabs, padding=12) for _ in range(3)]
+            ttk.Frame(self.tabs, padding=12) for _ in range(3)
+        ]
         for tab, name in zip((self.inbox, self.tasks_tab, self.settings_tab), ("Reminders", "Tasks", "Settings")):
             self.tabs.add(tab, text=name)
+
         self.pending = {}
         self.reminders = table(self.inbox, [("Reminder", 145), ("Due", 160)])
         self.reminders.bind("<<TreeviewSelect>>", lambda _: self.select_reminder())
@@ -77,6 +219,18 @@ class MainWindow(tk.Toplevel):
         self.refresh_tasks()
         self.make_settings()
         ttk.Button(self, text="Quit Quack", command=root.destroy).pack(anchor="e", padx=12, pady=(0, 10))
+
+        apply_cute_theme(self, self.dark.get(), self.size_slider)
+
+        self.update_idletasks()
+        screen_w = self.winfo_screenwidth()
+        screen_h = self.winfo_screenheight()
+        width = min(max(self.winfo_reqwidth(), 620), screen_w - 40)
+        height = min(self.winfo_reqheight(), screen_h - 160)
+        x = (screen_w - width) // 2
+        y = 30
+        self.geometry(f"{width}x{height}+{x}+{y}")
+        self.minsize(540, 300)
 
     def open_inbox(self):
         self.deiconify()
@@ -189,6 +343,19 @@ class MainWindow(tk.Toplevel):
         ttk.Button(tab, text="Save settings", command=self.save_settings).grid(row=5, column=0, sticky="w", pady=10)
         self.status = ttk.Label(tab)
         self.status.grid(row=6, column=0, sticky="w", columnspan=4)
+
+    def change_theme(self):
+        dark = self.dark.get()
+        apply_cute_theme(self, dark, self.size_slider)
+
+        self.update_idletasks()
+        screen_w = self.winfo_screenwidth()
+        screen_h = self.winfo_screenheight()
+        width = min(max(self.winfo_reqwidth(), 620), screen_w - 40)
+        height = min(self.winfo_reqheight(), screen_h - 160)
+        x = (screen_w - width) // 2
+        y = 30
+        self.geometry(f"{width}x{height}+{x}+{y}")
 
     def save_settings(self):
         try:

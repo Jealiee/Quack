@@ -4,6 +4,7 @@ import random
 import winsound
 from pathlib import Path
 import tkinter as tk
+import sv_ttk
 from PIL import Image, ImageTk, ImageOps
 from quack.main_window import MainWindow
 import ctypes
@@ -227,6 +228,7 @@ class YellowDuck:
                         self.root, self.store, self.refresh_reminders,
                         self.acknowledge, self.angry,
                         self.apply_scale, self.scale,
+                        #print(bottom, self.height, self.y, self.root.winfo_screenheight())
                     )
         self.refresh_reminders()
         self.main_window.open_inbox()
@@ -240,9 +242,18 @@ class YellowDuck:
         for name, (row, count, delay) in ANIMATIONS.items():
             self.right[name] = self.cut_frames(self.sheet, row, count, size)
             self.left[name] = self.cut_frames(self.sheet, row, count, size, mirror=True)
+
+        self.width = size
+        self.height = size + HEADROOM
         _, _, _, bottom = self.get_work_area()
-        self.root.geometry(f"{size}x{size}+{self.root.winfo_x()}+{bottom - size}")
-       
+        self.y = bottom - self.height
+        x = self.root.winfo_x()
+        self.root.geometry(f"{self.width}x{self.height}+{x}+{self.y}")
+
+        if hasattr(self, "icons"):
+            for name, path in REACTIONS.items():
+                self.icons[name] = tk.PhotoImage(file=path).zoom(scale)
+   
     def flip(self):
         self.dir = -self.dir
     

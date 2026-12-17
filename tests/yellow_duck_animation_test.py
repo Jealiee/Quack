@@ -4,6 +4,11 @@ from ctypes import wintypes
 from quack.yellow_duck_animate import YellowDuck
 
 
+# gets work area - taskbar, bottom of that area is where taskbar starts (where the quack sits)
+def get_work_area():
+    rect = wintypes.RECT()
+    ctypes.windll.user32.SystemParametersInfoW(48, 0, ctypes.byref(rect), 0)
+    return rect.left, rect.top, rect.right, rect.bottom
 
 # Run as module from terminal to avoid issues with relative paths
 def main():
@@ -15,7 +20,7 @@ def main():
 
     duck = YellowDuck(root)
 
-    left, top, right, bottom = YellowDuck.get_work_area()
+    left, top, right, bottom = get_work_area()
     root.update_idletasks() # calculates window size
     w = duck.width # duck window size (includes headroom for the icon + hop)
     h = duck.height
@@ -23,22 +28,19 @@ def main():
     root.geometry(f"{w}x{h}+{left}+{bottom - h}") # places duck on the taskbar (left bottom corner)
     x=left
     step=2 #pixels per one move
-    def walk():
+    def walk ():
         nonlocal x, step
-        if duck.current in ("walk", "bounce_walk"):
-            w = root.winfo_width()    # current size, changes with the slider
-            h = root.winfo_height()
-            x += step
+        if duck.current in ("walk","bounce_walk"):
+            x+= step
             if x + w >= right:
-                x = right - w
-                step = -step
-                
+                x=right -w 
+                step=-step
             elif x <= left:
-                x = left
-                step = -step
-                
-            root.geometry(f"+{x}+{bottom - h}")
-        root.after(30, walk)
+                x =left
+                step =-step
+                #duck.flip()
+            root.geometry(f"+{x}+{y}")
+        root.after(30,walk)
                 
     duck.set_animation("idle")
     duck.start()
